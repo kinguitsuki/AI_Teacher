@@ -1,0 +1,42 @@
+# API キーなし（モックモード）で、画面と授業の流れを Docker で確認するための構成。
+#   docker compose up -d --build        → http://127.0.0.1:8080
+#   docker compose down                 → 停止して片付ける
+#
+# 開発機が TLS を検査している場合（Norton など）は、ビルド前にルート証明書（PEM）を指定する:
+#   $env:EXTRA_CA_PEM = "C:\path\to\root.pem"
+name: ai-teacher
+
+services:
+  backend:
+    build:
+      context: ./backend
+      secrets: [extra_ca]
+    environment:
+      # ホストの環境変数（API キーなど）はコンテナへ渡らない。ここに書いたものだけが渡る
+      MOCK_MODE: "true"
+      ALLOWED_HOSTS: "localhost,127.0.0.1"
+    # ポートは公開しない。フロントエンド（nginx）経由でだけ到達できる
+    expose: ["8080"]
+    read_only: true
+    # 動画のキャッシュ置き場。tmpfs は既定だと root 所有で、非 root のアプリが書き込めないため権限を指定する
+    # （コンテナの外には出ない使い捨ての領域なので、停止すると消える）
+    tmpfs: [/tmp, "/app/.cache:mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  frontend:
+    build:
+      context: ./frontend
+      secrets: [extra_ca]
+    depends_on: [backend]
+    # 127.0.0.1 のみに公開する（同じネットワークの他の端末からは見えない）
+    ports: ["127.0.0.1:8080:8080"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+secrets:
+  extra_ca:
+    # 既定は空ファイル（= 追加の証明書なし）。Dockerfile は空のときは何もしない
+    file: ${EXTRA_CA_PEM:-./docker/empty.pem}

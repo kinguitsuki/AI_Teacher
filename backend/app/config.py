@@ -1,0 +1,76 @@
+"""設定。環境変数（または backend/.env）から読み込む。
+
+秘密情報（API キー・アクセスコード）は SecretStr で保持し、ログや例外メッセージに出さない。
+"""
+
+import os
+from functools import lru_cache
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# HeyGen LiveAvatar のサンドボックスで使える唯一のアバター（Wayne）。
+# サンドボックスはクレジットを消費せず、セッションは約 1 分で終了する。
+SANDBOX_AVATAR_ID = "dd73ea75-1218-4ef3-92ce-606d5f7fbc0a"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # --- Google（Gemini / ADK / Omni 動画生成） ---
+    google_api_key: SecretStr | None = None
+    lesson_model: str = "gemini-3.8-flash"  # 授業の設計。品質重視
+    chat_model: str = "gemini-3.5-flash-lite"  # 生徒との対話。低遅延・低コスト重視
+    video_model: str = "gemini-omni-1.1-flash"  # Veo 3.1 は 2026-10-22 に停止済み。後継の Omni を使う
+    video_resolution: str = "720p"
+    video_timeout_seconds: float = 300
+    agent_timeout_seconds: float = 120
+
+    # --- HeyGen LiveAvatar ---
+    heygen_api_key: SecretStr | None = None
+    heygen_avatar_id: str | None = None
+    heygen_voice_id: str | None = None
+    # 事前登録した voice_agent を使う場合。avatar_persona は非推奨なので、本番ではこちらを推奨
+    heygen_voice_agent_id: str | None = None
+    heygen_sandbox: bool = True  # 既定は安全側（クレジット消費なし）。本番だけ false にする
+    heygen_max_session_seconds: int = 300
+    heygen_api_base: str = "https://api.liveavatar.com"
+
+    # --- アプリ ---
+    # None のときは「Google の API キーが無ければモック」。True/False で明示指定もできる。
+    mock_mode: bool | None = None
+    demo_access_code: SecretStr | None = None  # 設定すると、高コストな API に X-Demo-Code ヘッダーを要求する
+    allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # BadHost（Starlette CVE-2026-48710）対策。本番では実際のドメインだけを指定する
+    allowed_hosts: str = "localhost,127.0.0.1"
+    enable_docs: bool = False
+    rate_limit_per_minute: int = 30
+    max_videos_per_day: int = 20  # Omni / HeyGen は従量課金。DoS が金銭被害に直結するため上限を設ける
+    max_stored_lessons: int = 200
+    video_cache_dir: str = ".cache/videos"
+    mock_video_delay_seconds: float = 3.0  # モックでも「映像を準備中」の時間を再現する（テストでは 0）
+
+    @property
+    def use_mock(self) -> bool:
+        if self.mock_mode is not None:
+            return self.mock_mode
+        return self.google_api_key is None
+
+    @property
+    def origins(self) -> list[str]:
+        return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
+
+    @property
+    def hosts(self) -> list[str]:
+        return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+def export_google_credentials(settings: Settings) -> None:
+    """ADK は GOOGLE_API_KEY を環境変数から読むため、.env の値をプロセス環境へ渡す。"""
+    if settings.google_api_key is not None:
+        os.environ.setdefault("GOOGLE_API_KEY", settings.google_api_key.get_secret_value())

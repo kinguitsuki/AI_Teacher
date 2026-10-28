@@ -1,0 +1,150 @@
+"""授業の進行管理。授業の設計と動画生成をバックグラウンドで進め、状況を保持する。
+
+状態は「プロセス内メモリ」のみ（再起動で消える）。雛形としては十分で、
+複数インスタンスに広げる場合は Firestore などへ置き換える。
+"""
+
+import asyncio
+import logging
+import time
+import uuid
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+from .agents.teacher import LessonPlanner
+from .guard import looks_unsafe
+from .lesson_rules import LessonRejected, build_video_prompt, sanitize_lesson
+from .schemas import Lesson, LessonView, Source
+from .services.video import VideoCache, VideoGenerationError, VideoGenerator
+
+log = logging.getLogger("ai_teacher.lessons")
+
+REFUSAL_MESSAGE = "ごめんなさい、そのテーマは授業として扱えません。別のテーマを試してみてください。"
+FAILURE_MESSAGE = "授業の準備中に問題が起きました。もう一度お試しください。"
+
+
+@dataclass
+class LessonRecord:
+    id: str
+    topic: str
+    grade: str
+    status: str = "planning"
+    video_status: str = "pending"
+    lesson: Lesson | None = None
+    sources: list[Source] = field(default_factory=list)
+    video_path: Path | None = None
+    message: str | None = None
+    created_at: float = field(default_factory=time.time)
+
+
+class LessonStore:
+    def __init__(
+        self,
+        *,
+        planner: LessonPlanner,
+        video_generator: VideoGenerator | None,
+        cache: VideoCache | None,
+        max_stored: int,
+        max_videos_per_day: int,
+        mock: bool,
+        video_concurrency: int = 2,
+    ) -> None:
+        self._planner = planner
+        self._video = video_generator
+        self._cache = cache
+        self._max_stored = max_stored
+        self._max_videos_per_day = max_videos_per_day
+        self._mock = mock
+        self._records: OrderedDict[str, LessonRecord] = OrderedDict()
+        self._tasks: set[asyncio.Task] = set()  # タスクが GC されないよう参照を保持する
+        self._video_slots = asyncio.Semaphore(video_concurrency)
+        self._budget_day = date.today()
+        self._videos_today = 0
+
+    # ---- 公開 API ----
+    def create(self, topic: str, grade: str) -> LessonRecord:
+        record = LessonRecord(id=uuid.uuid4().hex, topic=topic, grade=grade)
+        self._records[record.id] = record
+        while len(self._records) > self._max_stored:
+            self._records.popitem(last=False)
+        task = asyncio.create_task(self._run(record))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return record
+
+    def get(self, lesson_id: str) -> LessonRecord | None:
+        return self._records.get(lesson_id)
+
+    def view(self, record: LessonRecord) -> LessonView:
+        return LessonView(
+            id=record.id,
+            topic=record.topic,
+            status=record.status,  # type: ignore[arg-type]
+            video_status=record.video_status,  # type: ignore[arg-type]
+            lesson=record.lesson,
+            sources=record.sources,
+            video_url=f"/api/lessons/{record.id}/video" if record.video_path else None,
+            mock=self._mock,
+            message=record.message,
+        )
+
+    # ---- 内部処理 ----
+    async def _run(self, record: LessonRecord) -> None:
+        try:
+            if looks_unsafe(record.topic):
+                return self._refuse(record, REFUSAL_MESSAGE)
+
+            lesson, sources = await self._planner.plan(lesson_id=record.id, topic=record.topic, grade=record.grade)
+            lesson = sanitize_lesson(lesson)
+            if not lesson.allowed:
+                return self._refuse(record, lesson.refusal_reason or REFUSAL_MESSAGE)
+
+            record.lesson, record.sources, record.status = lesson, sources, "planned"
+            await self._make_video(record, lesson)
+            record.status = "ready"
+        except LessonRejected as exc:
+            log.warning("lesson rejected: %s", exc)
+            record.status, record.message = "failed", FAILURE_MESSAGE
+        except Exception:
+            log.exception("lesson pipeline failed")  # 詳細はサーバーログだけに残す
+            record.status, record.message = "failed", FAILURE_MESSAGE
+
+    @staticmethod
+    def _refuse(record: LessonRecord, message: str) -> None:
+        record.status, record.message = "refused", message
+
+    def _take_video_budget(self) -> bool:
+        today = date.today()
+        if today != self._budget_day:
+            self._budget_day, self._videos_today = today, 0
+        if self._videos_today >= self._max_videos_per_day:
+            return False
+        self._videos_today += 1
+        return True
+
+    async def _make_video(self, record: LessonRecord, lesson: Lesson) -> None:
+        if self._video is None or self._cache is None:
+            record.video_status = "skipped"  # モック時など
+            return
+
+        prompt = build_video_prompt(lesson)
+        key = self._video.cache_key(prompt)
+        if (cached := self._cache.get(key)) is not None:
+            record.video_path, record.video_status = cached, "ready"
+            return
+        if not self._take_video_budget():
+            record.video_status, record.message = "skipped", "本日の動画生成の上限に達したため、映像なしで進めます。"
+            return
+
+        record.video_status = "generating"
+        try:
+            async with self._video_slots:
+                data = await self._video.generate(prompt)
+            record.video_path = self._cache.put(key, data)
+            record.video_status = "ready"
+        except VideoGenerationError as exc:
+            # 動画が作れなくても授業は続けられる（台本とクイズは使える）
+            log.warning("video skipped: %s", exc)
+            record.video_status, record.message = "failed", "映像の生成に失敗したため、映像なしで進めます。"

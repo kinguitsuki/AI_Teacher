@@ -1,0 +1,48 @@
+[project]
+name = "ai-teacher-backend"
+version = "0.1.0"
+description = "AI Teacher backend: Google ADK agents + Gemini (text / Omni video) + HeyGen LiveAvatar token broker"
+requires-python = ">=3.13"
+
+# 直接依存は完全固定（==）。docs/security-baseline.md の最低版を満たし、
+# かつ公開から 14 日以上経過した版だけを選んでいる（サプライチェーン攻撃への備え）。
+dependencies = [
+    "google-adk==2.12.0",
+    "google-genai==2.30.1",
+    # fastapi / starlette は ADK の依存範囲（opentelemetry-api）と衝突しうるため直接は固定せず、
+    # 解決器に選ばせて uv.lock（ハッシュ付き）で固定する。最低版は下の constraint-dependencies で守る。
+    "fastapi",
+    "uvicorn==0.54.0",
+    "pydantic==2.14.1",
+    "pydantic-settings==2.15.0",
+    "httpx==0.28.1",
+]
+
+# テスト依存は dev グループに分離する。本番イメージは `uv sync --no-dev` で作り、
+# pytest を含めない（ADK CVE-2026-79696 は pytest が入っているホストで成立するため）。
+[dependency-groups]
+dev = [
+    "pytest==9.1.1",
+]
+
+[tool.uv]
+# この日時より後に公開された版は解決対象にしない（公開直後の版を避けるルールを機械的に強制）。
+exclude-newer = "2026-10-14T00:00:00Z"
+# 例外: certifi は eMudhra 中間 CA 鍵漏えいの緊急修正（2026.10.19 以降）が上記の日付より新しい。
+# 信頼するルート証明書の一覧なので、古い版を使うほうが危険。このパッケージだけ日付制限を外す。
+# 同じく authlib（ADK の間接依存）: 1.8.0 には JWS/JWT の署名検証回避など Critical 1 件・High 2 件があり、
+# 修正版 1.9.0 / 1.9.1 は 2026-10-14 に公開（上の日付の数時間後）。Critical の修正は日数のルールより優先する。
+exclude-newer-package = { certifi = "2026-10-28T00:00:00Z", authlib = "2026-10-28T00:00:00Z" }
+# Windows のスマート アプリ コントロールは uv 配布の Python をブロックするため、
+# python.org の署名付き Python だけを使う。
+python-downloads = "never"
+# 間接依存にも基準書の最低版を強制する。
+constraint-dependencies = [
+    "starlette>=1.3.1",
+    "python-multipart>=0.0.31",
+    "certifi>=2026.10.19",
+    "authlib>=1.9.1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

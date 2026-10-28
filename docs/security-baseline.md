@@ -108,13 +108,57 @@
 | Python | **3.14.9**（python.org 公式インストーラー） | OK | SHA-256 と PSF の Authenticode 署名を検証済み。`py -3.14` で起動。OpenSSL 3.5.9 |
 | pip（3.14） | 26.2.2（内蔵 certifi 2026.10.19） | OK | — |
 | uv | **0.13.5**（`%USERPROFILE%\.local\bin`） | OK | GitHub リリースの SHA-256 を検証済み。0.13.6 は公開直後（10/27）のため見送り |
-| Python 3.11.9（旧） | pip 26.2.2 / certifi 2026.10.23 に更新 | 暫定OK | 本プロジェクトでは使わない。3.11 本体の未修正 CVE は残るため、将来アンインストールを検討 |
+| npm | **12.2.1**（旧 11.19.1） | OK | 10/15 公開。Node 24.22.1 の要件を満たす |
+| Git | 2.55.0 | 見送り | 最新 2.56.0 は 10/26 公開で、公開直後のため様子を見る |
+| Python 3.11.9（python.org 版） | **アンインストール済み** | OK | パッケージ一覧は `%USERPROFILE%\python311-backup\` に退避（global 88件、Educational_Bot 134件、tf-cifar10-practice 54件） |
+| Python 3.11.9（Microsoft Store 版） | **アンインストール済み** | OK | 先に `ClinicBI_suzuki_res` / `ClinicBI_ver2` / `LLM_Practice` の venv を 3.14.9 で作り直し、テストとインポートで動作確認済み |
+| 3.11 を参照して壊れていた venv | `Educational_Bot` / `Kaggle\CASNU2026-Molecule\test01` / `tf-cifar10-practice` | 削除済み | 使うときに作り直す（パッケージ一覧は `%USERPROFILE%\python311-backup\` に退避済み） |
 
 **注意: uv が配布する Python は使えない。** uv の `uv python install` で入る python-build-standalone は署名がないため、Windows 11 のスマート アプリ コントロールでブロックされる（os error 4551）。そのためプロジェクトの uv 設定では `python-downloads = "never"` とし、python.org 版の 3.14 を使う。
 
 ---
 
-## 5. 出典
+## 5. 雛形で実際に採用した版と、強制の仕組み（2026-10-28）
+
+### 5.1 ロックされた主な版
+
+| 区分 | パッケージ | 版 | 備考 |
+|---|---|---|---|
+| Python | google-adk | 2.12.0 | CVE-2026-79696 修正済み。`SequentialAgent` は非推奨のため `Workflow` を使用 |
+| Python | google-genai | 2.30.1 | `client.interactions`（Omni 動画生成）あり |
+| Python | fastapi / starlette | 0.141.1 / 1.8.0 | ADK の依存範囲（opentelemetry）と衝突するため fastapi は直接固定せず、`uv.lock` で固定 |
+| Python | python-multipart / certifi | 0.0.32 / 2026.10.23 | 基準を満たす |
+| Python | **authlib** | **1.9.1** | ADK の間接依存。1.8.0 には **Critical 1 件・High 2 件**（JWS/JWT の署名検証回避）。修正版が 10/14 公開で日付制限に阻まれていたため、例外として上げた |
+| npm | vite / react / typescript / vitest | 8.3.4 / 19.3.0 / 7.0.2 / 5.0.4 | `npm audit` 0 件 |
+| npm | @heygen/liveavatar-web-sdk | **0.0.19（完全固定）** | 範囲指定すると、2025-10 の空パッケージ `1.0.x` を拾う（依存なし・公開者記録なし）。実際の SDK は `0.0.x` |
+
+### 5.2 機械的な強制
+
+- `backend/pyproject.toml`: `exclude-newer = "2026-10-14T00:00:00Z"`（公開から 14 日未満の版を解決しない）。
+  例外は `exclude-newer-package` で明示（certifi・authlib。どちらもセキュリティ修正のため）。
+- `backend/pyproject.toml`: `constraint-dependencies` で starlette / python-multipart / certifi / authlib の最低版を間接依存にも強制。
+- `backend/uv.lock`・`frontend/package-lock.json`: ハッシュ付きで固定。Docker では `uv sync --frozen --no-dev`。
+- `frontend/.npmrc`: `save-exact`・`ignore-scripts`（インストール時スクリプトを実行しない）・`min-release-age=14`・`engine-strict`。
+
+### 5.3 OSV による全依存の照合（PyPI 54 件 + npm 104 件）
+
+- 結果: 既知の脆弱性は **1 件のみ**（上記の authlib 修正後）。`npm audit` は 0 件。
+- **受け入れたリスク**: `opentelemetry-api 1.42.1` の MODERATE（GHSA-xcq7-p3pf-p88h、`tracestate` の無制限パース）。
+  - ADK 2.12.0 / 2.13.0 とも上限が 1.42.1 / 1.44 で、修正版 1.45.1 へ上げられない。
+  - このアプリでは到達しない: ADK にも自作コードにも、受信ヘッダーから trace context を取り出す処理（`extract` / propagator）がなく、
+    HTTP を計装するパッケージ（`opentelemetry-instrumentation-*`）も入っていない。
+  - 再確認のタイミング: ADK を更新するとき。OpenTelemetry の HTTP 計装を有効にする場合は、先に修正版へ上げること。
+
+### 5.4 この開発機の注意: TLS 検査
+
+- この PC では **Norton の「Web/Mail Shield」が HTTPS 通信を復号して検査している**（発行元 `Norton Web/Mail Shield Root`、
+  Windows のユーザー／マシン両方のストアに登録済み）。PyPI・npm・GitHub への通信も、この証明書で見える。
+- 影響: ホストの pip / npm / uv は Windows のストアを信頼するため動くが、コンテナは信頼しないため `UnknownIssuer` で失敗する。
+- 対処: 証明書の検証は**無効にしない**。Docker ビルドでは `--secret id=extra_ca,src=<ルート証明書>` でビルド時だけ信頼させる
+  （最終イメージには含まれないことを確認済み）。
+- 注意: ロックファイルのハッシュは、初回の解決時にこの経路で取得した。以降の `npm ci` / `uv sync --frozen` はハッシュで改ざんを検出できる。
+
+## 6. 出典
 - Next.js: 技術メディア「Into the Program」2026-10-17 の記事（元は Next.js 公式アドバイザリと 16.4.1 リリースノート）
 - Vite: GitHub Advisory Database <https://github.com/advisories?query=ecosystem%3Anpm+vite>、<https://github.com/advisories/GHSA-v2wj-q39q-566r>、<https://advisories.gitlab.com/npm/vite/CVE-2026-53571/>、<https://www.f5.com/labs/articles/cloud-takeover-mass-scanning-for-exposed-vite-endpoints-cve-2026-39364>
 - Python: <https://www.python.org/downloads/release/python-3148/>、<https://rocket-boys.co.jp/security-measures-lab/python_emsign_emudhra_emergency_releases_cve_2026_115557_20261025/>

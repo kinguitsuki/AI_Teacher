@@ -1,0 +1,38 @@
+# AI_Teacher
+
+Google AI Challenge（締切 2026-11-30）応募作。HeyGen のアバター先生 + Gemini / ADK + Gemini Omni の動画。
+概要・動かし方は [README.md](README.md)、依存関係と脆弱性の基準は [docs/security-baseline.md](docs/security-baseline.md)。
+
+## コマンド（Windows / PowerShell）
+
+- バックエンド: `cd backend` → `uv sync` → `.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000`
+- バックエンドのテスト: `.venv\Scripts\python.exe -m pytest`
+- フロント: `cd frontend` → `npm ci` → `npm run dev` / `npm test` / `npm run build`
+- Docker（モックで画面確認）: リポジトリ直下で `docker compose up -d --build` → http://127.0.0.1:8080 / `docker compose down`
+- uv は `%USERPROFILE%\.local\bin`。PATH に無いシェルでは `$env:Path = "$env:USERPROFILE\.local\bin;$env:Path"`。
+
+## 守ること
+
+- **依存は完全固定**（`==`、`save-exact`）。追加・更新は、公開から 14 日以上の版にする。
+  `backend/pyproject.toml` の `exclude-newer` と `frontend/.npmrc` の `min-release-age` が機械的に強制している。
+  Critical の修正だけは例外（certifi・authlib。理由は pyproject にコメントあり）。
+- **`@heygen/liveavatar-web-sdk` は範囲指定しない。** `1.0.x`（2025-10 の空パッケージ）を拾う。現行は `0.0.x`。
+- API キー（Google・HeyGen）は**バックエンドだけ**。フロントへ渡すのは短命のセッショントークンのみ。`VITE_` の値は公開される。
+- 認可はミドルウェアでパスを見ず、`Depends()` で行う（Starlette BadHost の教訓）。
+- `adk web` は起動しない（ADK CVE-2026-79696）。本番イメージに pytest を入れない（`uv sync --no-dev`）。
+- ユーザー入力や外部から受け取った YAML を、エージェント定義として読み込まない。
+- TLS の検証を無効にしない。この PC は Norton が TLS を検査しており、コンテナ内では
+  `docker build --secret id=extra_ca,src=<Norton のルート証明書>` で、ビルド時だけ信頼させる。
+
+## 仕様上の落とし穴
+
+- **Veo 3.1 は 2026-10-22 に停止。** 動画は `gemini-omni-1.1-flash`（`client.interactions.create`）。英語のプロンプトにする。
+- ADK 2.x では `SequentialAgent` が非推奨。`Workflow` を使う。Workflow は前段の出力が後段へ**ユーザーメッセージ**として渡り、元の入力は渡らない。
+- `google_search` は Gemini 系のモデル名でないと拒否される。`output_schema` との併用を避けるため、調査と構造化を 2 段に分けている。
+- HeyGen FULL mode は、`context` を指定しないと内蔵 LLM が応答しない「制限モード」になる。この性質を利用している（`backend/app/services/heygen.py`）。
+- `avatar_persona` は非推奨（`voice_agent` は事前登録が必要）。サンドボックスは固定アバター 1 体・約 1 分・クレジット消費なし。
+- uv 配布の Python は、スマート アプリ コントロールにブロックされる。python.org の署名付き Python を使う。
+- UI は「授業が主役」。先生（HeyGen の `<video>`）と授業の映像は同じ場所で入れ替わる。**HeyGen の `<video>` は、映像の表示中も外さず `hidden` にするだけ**
+  （SDK が映像を流し込む先のため）。クイズは授業の最後に `<dialog>` で出す。進行は `frontend/src/lessonFlow.ts` が決める。
+- モックモードでも動画をキャッシュへ書く。Docker は読み取り専用なので、`/app/.cache` の tmpfs に `mode=1777` が必要（非 root が書けない）。
+- モック映像 `backend/app/assets/mock_lesson.mp4` は、Edge の MediaRecorder で作った差し替え可能なダミー。

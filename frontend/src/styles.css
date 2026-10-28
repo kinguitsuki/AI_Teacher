@@ -1,0 +1,460 @@
+:root {
+  --bg: #f6f7fb;
+  --surface: #ffffff;
+  --text: #1c2233;
+  --muted: #5d667d;
+  --border: #dfe3ee;
+  --accent: #2f6bff;
+  --accent-text: #ffffff;
+  --ok: #1a7f4b;
+  --ng: #b3261e;
+  --notice-bg: #fff6dd;
+  --notice-text: #5c4600;
+  --error-bg: #fde8e6;
+  --stage-bg: #0b1020;
+  --radius: 14px;
+  font-family: system-ui, 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', sans-serif;
+  line-height: 1.6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11141c;
+    --surface: #1a1f2b;
+    --text: #e8ebf4;
+    --muted: #9aa3b8;
+    --border: #2b3345;
+    --accent: #6b95ff;
+    --accent-text: #0b1020;
+    --ok: #5fd08f;
+    --ng: #ff8a80;
+    --notice-bg: #3a3320;
+    --notice-text: #f3e2a9;
+    --error-bg: #432320;
+    --stage-bg: #05070d;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+  display: grid;
+  gap: 16px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+h2,
+h3 {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 1.1rem;
+}
+.muted {
+  color: var(--muted);
+  margin: 0.25rem 0;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 8px 12px;
+}
+input,
+select {
+  min-width: 0;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+button.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.notice {
+  background: var(--notice-bg);
+  color: var(--notice-text);
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+.notice--error {
+  background: var(--error-bg);
+  color: var(--text);
+}
+.ok {
+  color: var(--ok);
+}
+.ng {
+  color: var(--ng);
+}
+
+/* ---- テーマ入力（授業の開始前） ---- */
+.topic-form label {
+  font-weight: 600;
+}
+.topic-form__row {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 1fr;
+  margin: 8px 0;
+}
+@media (min-width: 640px) {
+  .topic-form__row {
+    grid-template-columns: 1fr auto auto;
+  }
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.9rem;
+}
+
+/* ---- 授業が始まったあとのテーマ表示 ---- */
+.lesson-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lesson-header h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+/* ---- レイアウト: 授業の画面を主役に、対話は横（スマホでは下） ---- */
+.layout {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1fr;
+  align-items: start;
+}
+/* 会話パネルは、開いたときだけ横に出る（閉じているあいだは授業の画面が横幅いっぱい） */
+@media (min-width: 960px) {
+  .layout--with-chat {
+    grid-template-columns: minmax(0, 7fr) minmax(300px, 4fr);
+  }
+  .layout--with-chat .dialogue {
+    position: sticky;
+    top: 16px;
+  }
+}
+
+/* ---- ① テーマを選ぶ画面 ---- */
+.app--home {
+  max-width: 760px;
+  min-height: 100dvh;
+  align-content: center;
+}
+.home__header {
+  text-align: center;
+}
+.home__header h1 {
+  font-size: 2rem;
+}
+.access {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.access summary {
+  cursor: pointer;
+}
+.access input {
+  margin-top: 4px;
+}
+.lesson-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.count {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.8rem;
+  text-align: center;
+}
+.layout__main {
+  display: grid;
+  gap: 16px;
+}
+
+/* ---- 授業の画面（先生と映像が入れ替わる） ---- */
+.stage__screen {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: var(--stage-bg);
+  border-radius: 10px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.stage__avatar,
+.stage__lesson {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.stage__lesson {
+  object-fit: contain;
+  background: #000;
+}
+[hidden] {
+  display: none !important;
+}
+
+.teacher {
+  display: grid;
+  place-items: center;
+  width: 28%;
+  aspect-ratio: 1;
+  margin-bottom: 14%; /* 下の字幕と重ならないよう、少し上へ */
+  border-radius: 50%;
+  background: linear-gradient(135deg, #6b95ff, #9b7bff);
+  color: #fff;
+  font-size: 1.6rem;
+  font-weight: 700;
+  box-shadow: 0 0 0 0 rgba(107, 149, 255, 0.5);
+}
+.teacher--speaking {
+  animation: speak-ring 1.2s ease-out infinite;
+}
+@keyframes speak-ring {
+  to {
+    box-shadow: 0 0 0 28px rgba(107, 149, 255, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .teacher--speaking {
+    animation: none;
+    box-shadow: 0 0 0 8px rgba(107, 149, 255, 0.4);
+  }
+}
+
+.badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.8rem;
+}
+.badge--wait {
+  left: 10px;
+  right: auto;
+  background: #f0b429;
+  color: #3a2a00;
+}
+.badge--video {
+  left: 10px;
+  right: auto;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+}
+
+/* 字幕: 先生がいま話している 1 文 */
+.stage__caption {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 1.05rem;
+}
+
+.stage__status {
+  margin-top: 8px;
+}
+.stage__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* ---- 授業ノート ---- */
+.notes ul {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.25rem;
+}
+
+/* ---- 先生との対話 ---- */
+.dialogue {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dialogue h2 {
+  margin: 0;
+}
+.dialogue__log {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-height: 240px;
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+}
+.bubble {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+.bubble strong {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.bubble--student {
+  background: var(--bg);
+  margin-left: 24px;
+}
+.bubble--teacher {
+  margin-right: 24px;
+}
+.dialogue__form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+/* ---- クイズのポップアップ ---- */
+.quiz-dialog {
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  overflow: auto;
+}
+.quiz-dialog::backdrop {
+  background: rgba(8, 12, 24, 0.6);
+}
+.quiz-dialog__header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.quiz-dialog__header h2 {
+  margin: 0;
+  flex: 1;
+}
+.quiz-dialog__header h2:focus {
+  outline: none; /* 開いた直後に見出しへフォーカスを置くだけ。枠は出さない */
+}
+.quiz-dialog__close {
+  padding: 2px 10px;
+  font-size: 1.2rem;
+  line-height: 1.2;
+}
+.quiz-dialog__body {
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+.quiz-dialog__body progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+}
+.quiz-dialog__question {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.quiz-dialog__choices {
+  display: grid;
+  gap: 8px;
+}
+.choice {
+  text-align: left;
+}
+.choice--correct {
+  border-color: var(--ok);
+  box-shadow: inset 0 0 0 1px var(--ok);
+}
+.choice--wrong {
+  border-color: var(--ng);
+  box-shadow: inset 0 0 0 1px var(--ng);
+}
+.quiz-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.quiz-dialog__score {
+  margin: 0;
+  font-size: 1.2rem;
+  text-align: center;
+}
+.quiz-dialog__score strong {
+  font-size: 2.4rem;
+  color: var(--accent);
+}
+.quiz-dialog__recap {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 6px;
+}
+
+footer {
+  font-size: 0.85rem;
+}
