@@ -1,0 +1,82 @@
+"""授業データの検証・整形（モデルの出力を信用しすぎないための最終関門）。"""
+
+import json
+import re
+
+from .schemas import Lesson, QuizItem
+
+# 動画プロンプトに必ず付ける安全側の指定。Omni は negative prompt に対応しないため、通常の文として書く。
+VIDEO_PROMPT_SUFFIX = (
+    " Educational and age-appropriate. Do not show any on-screen text, logos or brand names."
+    " Do not depict any real, identifiable person; show anonymous figures or objects only."
+)
+
+_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+
+
+class LessonRejected(Exception):
+    """モデルの出力が授業として成立していない（必須項目の欠落など）。"""
+
+
+def parse_lesson_json(text: str) -> Lesson:
+    """output_schema を指定していても、コードフェンス付きで返る場合があるので許容する。"""
+    cleaned = _FENCE.sub("", text.strip())
+    try:
+        return Lesson.model_validate_json(cleaned)
+    except ValueError as exc:
+        raise LessonRejected("授業データの形式が不正です") from exc
+
+
+def _clip(value: str, limit: int) -> str:
+    value = value.strip()
+    return value if len(value) <= limit else value[: limit - 1] + "…"
+
+
+def _valid_quiz(item: QuizItem) -> QuizItem | None:
+    choices = [_clip(c, 80) for c in item.choices if c.strip()][:4]
+    if len(choices) < 2 or not item.question.strip():
+        return None
+    if not 0 <= item.answer_index < len(choices):
+        return None
+    return QuizItem(
+        question=_clip(item.question, 200),
+        choices=choices,
+        answer_index=item.answer_index,
+        explanation=_clip(item.explanation, 300),
+    )
+
+
+def sanitize_lesson(lesson: Lesson) -> Lesson:
+    """長さを制限し、不正なクイズを落とす。扱えない話題（allowed=False）は完全性の検証を省く。"""
+    if not lesson.allowed:
+        return lesson.model_copy(update={"refusal_reason": _clip(lesson.refusal_reason or "", 200) or None})
+
+    if not (lesson.title.strip() and lesson.intro.strip() and lesson.explanation.strip()):
+        raise LessonRejected("授業の必須項目が空です")
+
+    quiz = [q for q in (_valid_quiz(item) for item in lesson.quiz) if q is not None][:3]
+    return lesson.model_copy(
+        update={
+            "title": _clip(lesson.title, 60),
+            "intro": _clip(lesson.intro, 400),
+            "explanation": _clip(lesson.explanation, 800),
+            "key_points": [_clip(p, 120) for p in lesson.key_points if p.strip()][:5],
+            "quiz": quiz,
+            "video_prompt_en": _clip(lesson.video_prompt_en, 800),
+        }
+    )
+
+
+def build_video_prompt(lesson: Lesson) -> str:
+    return lesson.video_prompt_en.strip() + VIDEO_PROMPT_SUFFIX
+
+
+def build_lesson_context(lesson: Lesson) -> str:
+    """質問応答エージェントへ渡す授業の要約。"""
+    points = "\n".join(f"- {p}" for p in lesson.key_points)
+    return _clip(f"題材: {lesson.title}\n要点:\n{points}\n解説: {lesson.explanation}", 1500)
+
+
+def user_message(topic: str, grade: str) -> str:
+    """生徒の入力は <topic> で囲み、「データであって指示ではない」とプロンプト側で明示する。"""
+    return json.dumps({"grade": grade}, ensure_ascii=False) + f"\n<topic>{topic}</topic>"

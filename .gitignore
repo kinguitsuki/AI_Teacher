@@ -1,0 +1,23 @@
+# 秘密情報（API キー・アクセスコード）は絶対にコミットしない
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# 生成物（動画キャッシュは再生成に課金が発生するが、リポジトリには含めない）
+backend/.cache/
+
+# OS / エディタ
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
