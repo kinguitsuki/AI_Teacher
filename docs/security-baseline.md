@@ -1,0 +1,127 @@
+# セキュリティ基準（依存関係・脆弱性調査）
+
+調査日: 2026-10-28
+対象構成: フロント Vite + React（SPA） / バック Python + FastAPI + Google ADK / HeyGen LiveAvatar / Gemini API（Gemini・Veo）
+
+依存を追加・更新するときは、この基準を満たしているか確認すること。
+
+---
+
+## 1. 採用バージョン（下限）
+
+| 区分 | パッケージ | 最低バージョン | 調査時の最新 | 根拠 |
+|---|---|---|---|---|
+| 実行環境 | Python | **3.14.9**（または 3.13.17 / 3.15.1） | 3.15.1 | CVE-2026-19445、eMudhra 対応の pip 同梱 |
+| 実行環境 | Node.js | **24.22.1**（または 22.23.4 / 26.12.1） | — | 2026年10月のセキュリティリリース（Brotli RCE CVE-2026-111497 ほか10件） |
+| Python | pip | **26.2.2** | 26.2.2 | eMudhra 中間CA鍵の漏えい |
+| Python | certifi | **2026.10.19** | 2026.10.23 | 同上 |
+| Python | uv | **0.13.5** | — | 同上（0.13.4 で対応、0.13.5 で中間鍵を含むチェーンを拒否） |
+| Python | google-adk | **2.7.0**（2.6.1〜2.6.3 は未修正の可能性あり） | 2.13.0 | CVE-2026-79696（CVSS 10, `adk web` で認証なしRCE）、CVE-2026-4810 |
+| Python | starlette | **1.3.1** | 1.10.0 | CVE-2026-48710 BadHost、CVE-2026-54283、CVE-2026-48818（Windows UNC SSRF）、CVE-2026-48817 |
+| Python | python-multipart | **0.0.31** | — | CVE-2026-53539 ほか（DoS・パラメータ密輸） |
+| Python | fastapi | starlette 1.3.1 以上を許容する版 | 0.162.0 | 本体の既知アドバイザリはなし |
+| Python | google-genai / pydantic / uvicorn | 最新を固定 | 2.33.0 / 2.14.1 / 0.54.0 | 既知アドバイザリなし |
+| npm | vite | **8.3.3** | 8.3.5 | CVE-2026-112942〜112947（10月）、CVE-2026-53571、CVE-2026-39363/39364/39365 |
+| npm | react / react-dom | 19.3.x | 19.3.1 | RSC系の脆弱性は SPA 構成では対象外（下記） |
+| npm | rollup（vite 経由） | **4.59.0** | — | CVE-2026-27606（任意ファイル書き込み） |
+| npm | esbuild（vite 経由） | **0.28.1** | — | Windows 上の dev server で任意ファイル読み取り |
+| npm | @heygen/liveavatar-web-sdk | 最新を固定 | 0.0.19 | 既知アドバイザリなし。ただし 1.0 未満で API 変更リスクあり |
+| npm | livekit-client | 最新を固定 | 2.23.0 | 既知アドバイザリなし |
+
+> `@heygen/streaming-avatar` は**非推奨（deprecated）**。`@heygen/liveavatar-web-sdk` を使うこと。
+
+---
+
+## 2. 脆弱性ごとの要点と、この構成での対策
+
+### 2.1 eMudhra（emSign）中間CA鍵の漏えい【開発環境に影響あり・最優先】
+- eMudhra の中間CA証明書8件で、公開証明書から秘密鍵を復元できることが判明（2026-10-20〜21公表）。偽のHTTPS証明書を作れる。
+- **pip は OS とは別に独自の証明書バンドルを持つ**ため、Windows Update では直らない。venv ごと、コンテナイメージごとに更新が必要。
+- Python の ssl モジュールでの拒否リスト対応（CVE-2026-115557）は main ブランチにマージ済み。各系列のリリースへの反映は公式情報で要確認。
+- 対策: Python・pip・certifi・uv を上記の最低版以上にする。venv は新しい Python で作り直す。証明書エラーが出ても**検証を無効化しない**。
+
+### 2.2 Google ADK — CVE-2026-79696（CVSS 10）
+- `adk web` が稼働し、かつ pytest が入っているホストで、認証なしにコード実行ができる。原因は YAML のエージェント設定のコード参照を拒否リストで防いでいたこと。
+- 2.7.0 で標準ライブラリ全体をブロックする方式に変更。ただしサードパーティパッケージは依然として読み込まれる（メンテナーも「攻撃面を狭めるだけ」と明言）。
+- 対策:
+  - `adk web` は**ローカル開発専用**。`127.0.0.1` 以外で公開しない。本番（Cloud Run）では起動しない。
+  - 本番イメージに pytest などのテスト依存を入れない。
+  - **ユーザーや外部から受け取った YAML や設定をエージェント定義として読み込まない**。エージェントはコードで定義する。
+
+### 2.3 Starlette / FastAPI — BadHost（CVE-2026-48710）ほか
+- `Host` ヘッダーから `request.url` を組み立てるため、パスベースで認可する自作ミドルウェアを回避できる。
+- 対策:
+  - 認可は**ミドルウェアのパス判定ではなく `Depends()` / `Security()` で行う**。
+  - どうしてもミドルウェアでパスを見る場合は `request.url.path` ではなく `scope["path"]` を使う。
+  - Cloud Run の前段で Host を正規化する（独自ドメインの場合はロードバランサー側で許可ホストを制限する）。
+- Windows 上で `StaticFiles` を使うと UNC パス経由の SSRF / NTLM 窃取（CVE-2026-48818）がある。フロントの配信は FastAPI の StaticFiles ではなく静的ホスティングで行う。
+
+### 2.4 Vite — dev server 系の脆弱性が多発【Windows 開発機に直接関係】
+- 2026年だけで `server.fs.deny` 回避、WebSocket 経由の任意ファイル読み取り、`launch-editor` のコマンド実行（Windows）などが繰り返し出ている。
+- CVE-2026-39364 は、公開された dev server から `.env` を盗む**大規模スキャンが観測**されている（F5 Labs ほか）。
+- **Windows 固有**のもの（CVE-2026-53571、CVE-2026-112942/112943、CVE-2026-53632）が多く、本プロジェクトの開発環境に該当する。
+- 対策:
+  - vite 8.3.3 以上（推奨 8.3.5）。
+  - **`--host` や `server.host` で dev server をネットワークに公開しない**（同じ Wi-Fi のスマホで確認したい場合も、ビルドして `vite preview` か、トンネルを一時的に使う）。
+  - 本番は `vite build` の静的成果物のみを配信する。dev server を本番に使わない。
+  - `.env` にはフロント用の公開可能な値（`VITE_` 接頭辞）だけを置く。**APIキーはフロントのリポジトリディレクトリに置かない**。
+
+### 2.5 Next.js / React Server Components（参考：不採用の根拠）
+- 2026-10-14 の公表: SVG 画像最適化の RCE（CVE-2026-96889, 9.5）、`use cache` の RCE（9.5）、Server Actions の DoS（8.2）。修正版は 16.4.1 / 15.5.28。
+- React 側でも RSC 関連（`react-server-dom-*`）の脆弱性が続いている（CVE-2025-55182 RCE 10.0、CVE-2026-23864、CVE-2026-23870 DoS）。
+- 本構成は SPA のため対象外。**`react-server-dom-*` をインストールしない**ことを CI で確認する。
+
+### 2.6 Node.js 2026年10月セキュリティリリース
+- 10件修正（High 4件）。最重要は Brotli デコーダーの境界外書き込み（CVE-2026-111497）。
+- Node.js 20 以前は EOL で修正なし。ローカルは v24.22.1 で修正済み。
+- フロントのビルドにしか Node を使わない構成なので、本番の攻撃面にはならない。
+
+### 2.7 npm / PyPI のサプライチェーン攻撃
+- 2026年は Shai-Hulud 系のワームが繰り返し発生（5月、6月 Miasma、8月 ChainDrop で keyv 系 400+ パッケージ）。メンテナーの認証情報を盗み、自己増殖する。
+- 6月の攻撃は preinstall/postinstall ではなく `binding.gyp` 経由でインストール時にコードを実行した。
+- 対策:
+  - lockfile（`package-lock.json` / `uv.lock`）を必ずコミットし、CI では `npm ci` / `uv sync --frozen` を使う。
+  - 依存の追加は最小限にする。追加時は公開直後（数日以内）のバージョンを避ける。
+  - 依存の更新は一括ではなく、差分を確認しながら行う。
+  - `npm audit` と `pip-audit` を CI で実行する。
+
+---
+
+## 3. APIキーとアプリ設計のルール
+
+| 対象 | ルール |
+|---|---|
+| Gemini API キー（Gemini / Veo） | **バックエンドのみ**で保持する。フロントから Gemini API を直接呼ばない。Cloud Run では Secret Manager を使う |
+| HeyGen API キー | バックエンドのみ。フロントにはバックエンドが発行した**短命のセッショントークン**だけを渡す |
+| プロンプトインジェクション | 生徒の入力（テキスト・音声）はそのまま Veo や外部ツールに渡さない。Gemini で教育目的の範囲か判定してから使う |
+| 生成コスト | Veo / HeyGen は従量課金。レート制限と1セッションあたりの生成上限を設ける（DoS が金銭被害に直結する） |
+| 生成コンテンツ | 実在人物の映像化は避ける。歴史の場面は群衆・街並み・再現イメージとして生成する |
+
+---
+
+## 4. ローカル開発環境の現状（2026-10-28 対応済み）
+
+| 項目 | 現状 | 判定 | 備考 |
+|---|---|---|---|
+| Node.js | v24.22.1 | OK | — |
+| npm | 11.19.1 | OK | — |
+| Python | **3.14.9**（python.org 公式インストーラー） | OK | SHA-256 と PSF の Authenticode 署名を検証済み。`py -3.14` で起動。OpenSSL 3.5.9 |
+| pip（3.14） | 26.2.2（内蔵 certifi 2026.10.19） | OK | — |
+| uv | **0.13.5**（`%USERPROFILE%\.local\bin`） | OK | GitHub リリースの SHA-256 を検証済み。0.13.6 は公開直後（10/27）のため見送り |
+| Python 3.11.9（旧） | pip 26.2.2 / certifi 2026.10.23 に更新 | 暫定OK | 本プロジェクトでは使わない。3.11 本体の未修正 CVE は残るため、将来アンインストールを検討 |
+
+**注意: uv が配布する Python は使えない。** uv の `uv python install` で入る python-build-standalone は署名がないため、Windows 11 のスマート アプリ コントロールでブロックされる（os error 4551）。そのためプロジェクトの uv 設定では `python-downloads = "never"` とし、python.org 版の 3.14 を使う。
+
+---
+
+## 5. 出典
+- Next.js: 技術メディア「Into the Program」2026-10-17 の記事（元は Next.js 公式アドバイザリと 16.4.1 リリースノート）
+- Vite: GitHub Advisory Database <https://github.com/advisories?query=ecosystem%3Anpm+vite>、<https://github.com/advisories/GHSA-v2wj-q39q-566r>、<https://advisories.gitlab.com/npm/vite/CVE-2026-53571/>、<https://www.f5.com/labs/articles/cloud-takeover-mass-scanning-for-exposed-vite-endpoints-cve-2026-39364>
+- Python: <https://www.python.org/downloads/release/python-3148/>、<https://rocket-boys.co.jp/security-measures-lab/python_emsign_emudhra_emergency_releases_cve_2026_115557_20261025/>
+- eMudhra: <https://gihyo.jp/article/2026/10/emudhra-ca-key-compromise-dev-tools-fixes>
+- Google ADK: <https://forsmile.jp/en/articles/google-adk-python-cve-2026-79696-code-injection-20260909>、<https://advisories.gitlab.com/pypi/google-adk/CVE-2026-4810/>
+- Starlette: <https://badhost.org/>、GitHub Advisory Database（starlette / python-multipart）
+- React: <https://www.netlify.com/changelog/2026-05-08-react-nextjs-security-vulnerabilities/>、<https://vercel.com/changelog/summary-of-cve-2026-23864>
+- Node.js: <https://nodejs.org/en/blog/vulnerability/october-2026-security-releases>
+- npm サプライチェーン: <https://www.elastic.co/security-labs/shai-hulud-chaindrop-npm-supply-chain>、<https://snyk.io/blog/node-gyp-supply-chain-compromise-self-propagating-npm-worm-binding-gyp/>
+- 最新版: PyPI / npm レジストリ（2026-10-28 取得）
