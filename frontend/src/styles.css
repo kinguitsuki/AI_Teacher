@@ -187,7 +187,12 @@ button.primary {
 .tiles {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); /* 広い画面では 5 教科が 1 行に並ぶ */
+  grid-template-columns: repeat(2, minmax(0, 1fr)); /* 5 教科 + オリジナルの 6 つ。狭い画面は 2 列、広い画面は 3 列 */
+}
+@media (min-width: 640px) {
+  .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 .tile {
   display: grid;
@@ -223,6 +228,83 @@ button.primary {
   color: var(--muted);
 }
 
+.tile--original .tile__icon {
+  background: linear-gradient(135deg, #6b95ff, #9b7bff);
+  color: #fff;
+}
+
+/* オリジナルの授業: ファイルを選ぶ枠 */
+.dropzone {
+  position: relative;
+  border: 2px dashed var(--border);
+  border-radius: 16px;
+  padding: 28px 16px;
+  text-align: center;
+  background: var(--tile-bg);
+}
+.dropzone--filled {
+  border-style: solid;
+  border-color: var(--accent);
+}
+.dropzone input[type='file'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  padding: 0;
+}
+.dropzone label {
+  display: grid;
+  gap: 4px;
+  pointer-events: none;
+}
+.dropzone:focus-within {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.dropzone__hint {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.media-choice {
+  display: grid;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.media-choice legend {
+  font-weight: 600;
+  font-size: 0.9rem;
+  padding: 0;
+  margin-bottom: 6px;
+}
+.media-choice label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.media-choice label:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--tile-bg);
+}
+.media-choice input {
+  margin-top: 6px;
+}
+.media-choice span span {
+  display: block;
+  font-size: 0.85rem;
+}
+.picker__privacy {
+  font-size: 0.85rem;
+  margin: 0;
+}
 .picker__tabs {
   display: flex;
   flex-wrap: wrap;
@@ -366,15 +448,12 @@ button.primary {
 
 /* ---- 資料（スライド）の授業: 動画の代わりに、スライドを大きく。先生は右上に小さく出る ---- */
 .board {
-  position: absolute;
-  top: 84px;
-  bottom: 190px;
-  left: 24px;
-  right: calc(min(24vw, 240px) + 48px);
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 20px 24px;
+  padding: 24px 32px;
   border-radius: 20px;
   background: var(--surface);
   color: var(--text);
@@ -402,7 +481,7 @@ button.primary {
 }
 .board h2 {
   margin: 0;
-  font-size: clamp(1.3rem, 3vw, 2rem);
+  font-size: clamp(1.4rem, 3.2vw, 2.4rem);
 }
 .board__slide--title {
   justify-content: center;
@@ -415,6 +494,7 @@ button.primary {
 .board__body {
   flex: 1;
   min-height: 0;
+  overflow-y: auto; /* 内容が多いときは、スライドの中だけで scroll する（操作ボタンに重ねない） */
   display: grid;
   gap: 16px;
   align-content: start;
@@ -428,11 +508,11 @@ button.primary {
   padding-left: 1.3rem;
   display: grid;
   gap: 10px;
-  font-size: clamp(1rem, 2vw, 1.4rem);
+  font-size: clamp(1.1rem, 2.2vw, 1.7rem);
 }
 .board img {
   width: 100%;
-  max-height: 100%;
+  max-height: 45vh; /* 縦に長い画面でも、下の操作ボタンに重ならない大きさにする */
   object-fit: contain;
   border-radius: 12px;
 }
@@ -448,26 +528,8 @@ button.primary {
   border-color: var(--border);
 }
 
-/* 先生は右上に小さく（HeyGen の映像も、このサイズの枠になる） */
-.stage--slides .stage__avatar {
-  inset: 84px 24px auto auto;
-  width: min(24vw, 240px);
-  height: auto;
-  aspect-ratio: 1;
-  border-radius: 20px;
-  object-fit: cover;
-}
-.stage--slides .teacher {
-  position: absolute;
-  top: 84px;
-  right: 24px;
-  width: min(24vw, 240px);
-  margin: 0;
-  border-radius: 20px;
-  font-size: 1.2rem;
-}
-
-/* 資料の授業は、上の帯・スライド・下の帯を縦に並べる（動画と違い、重ねない） */
+/* 資料の授業は、上の帯・（スライド | 先生）・下の帯を縦に並べる（動画と違い、重ねない）。
+   スライドと先生の幅の比は、設定画面の値（--screen-fr : --teacher-fr。既定 7 : 3）。 */
 .stage--slides {
   display: flex;
   flex-direction: column;
@@ -476,7 +538,7 @@ button.primary {
   position: static;
   order: 0;
   background: none;
-  padding: 14px 16px 10px;
+  padding: 10px 16px 8px;
 }
 .stage--slides .stage__screen {
   position: relative;
@@ -484,49 +546,141 @@ button.primary {
   flex: 1;
   min-height: 0;
   order: 1;
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, var(--screen-fr, 70fr)) minmax(0, var(--teacher-fr, 30fr));
+  gap: 16px;
+  padding: 0 16px;
+  place-items: stretch;
 }
 .stage--slides .stage__bottom {
   position: static;
   order: 2;
   background: none;
-  padding: 10px 150px 16px 16px;
+  padding: 10px 1020px 14px 16px; /* 右下の質問バーの幅だけ、右を空ける */
 }
-.stage--slides .board {
-  top: 0;
-  bottom: 0;
-  left: 16px;
-  right: calc(min(24vw, 240px) + 32px);
-}
-.stage--slides .stage__avatar {
-  inset: 0 16px auto auto;
+/* 先生の枠（HeyGen の映像も、この枠に収まる） */
+.stage--slides .stage__avatar,
+.stage--slides .teacher {
+  position: static;
+  inset: auto;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  margin: 0;
+  border-radius: 20px;
+  object-fit: cover;
+  object-position: center top;
 }
 .stage--slides .teacher {
-  top: 0;
-  right: 16px;
+  font-size: 1.4rem;
 }
 
 @media (max-width: 700px) {
-  .stage--slides .stage__bottom {
-    padding: 10px 16px 76px; /* 右下の会話ボタンの上に並べる */
+  /* 狭い画面では、スライドを全幅にし、先生は右上に小さく出す */
+  .stage--slides .stage__screen {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 12px;
   }
   .stage--slides .board {
-    top: 72px; /* 右上の先生の小さな枠の下から */
-    left: 12px;
-    right: 12px;
+    margin-top: 72px;
     padding: 14px;
+  }
+  .stage--slides .stage__avatar,
+  .stage--slides .teacher {
+    position: absolute;
+    top: 0;
+    right: 12px;
+    width: 64px;
+    height: 64px;
+    border-radius: 14px;
+    font-size: 0.8rem;
   }
   .board__body--with-image {
     grid-template-columns: 1fr;
   }
-  .stage--slides .stage__avatar,
-  .stage--slides .teacher {
-    top: 0;
-    right: 12px;
-    width: 64px;
-    border-radius: 14px;
-    font-size: 0.8rem;
+}
+
+/* 画面の高さが足りないときは、補足の文言を畳んで、スライドを広く取る */
+@media (max-height: 640px) {
+  .stage__status,
+  .stage .notice {
+    display: none;
   }
+}
+
+/* ---- 設定画面 ---- */
+.home__settings {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+}
+.stage__actions {
+  display: flex;
+  gap: 8px;
+}
+.stage__actions button {
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .stage__top h1 {
+    font-size: 1rem;
+  }
+  .stage__actions {
+    gap: 6px;
+  }
+  .stage__actions button {
+    padding: 6px 10px;
+    font-size: 0.85rem;
+  }
+}
+.settings-dialog {
+  width: min(480px, calc(100% - 32px));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+.settings-dialog::backdrop {
+  background: rgba(8, 12, 24, 0.6);
+}
+.settings-dialog__body {
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+}
+.settings-dialog__body p {
+  margin: 0;
+}
+.settings-dialog__body input[type='range'] {
+  width: 100%;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.settings-dialog__preview {
+  display: flex;
+  gap: 6px;
+  height: 56px;
+}
+.settings-dialog__preview span {
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  background: var(--tile-bg);
+  color: var(--accent);
+}
+.settings-dialog__preview span:last-child {
+  background: linear-gradient(135deg, #6b95ff, #9b7bff);
+  color: #fff;
+}
+.settings-dialog__value {
+  text-align: center;
+  font-weight: 700;
+  font-size: 1.2rem;
+}
+.settings-dialog__actions {
+  padding: 0 16px 16px;
 }
 
 /* 画面の上: 教科・題名と「別の授業にする」 */
@@ -581,7 +735,7 @@ button.primary {
   z-index: 2;
   display: grid;
   gap: 8px;
-  padding: 40px 150px 16px 16px;
+  padding: 40px 1020px 16px 16px; /* 右下の質問バーの幅だけ、右を空ける */
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
 }
 .stage__caption {
@@ -620,15 +774,133 @@ button.primary {
 }
 
 /* 右下の「会話」ボタン */
-.chat-fab {
+/* 右下の質問バー: [質問欄][送る][会話を見る]。先生の返答は、その上に出る */
+.askbar {
   position: fixed;
   right: 16px;
   bottom: 16px;
   z-index: 3;
+  width: min(980px, calc(100vw - 32px)); /* 大きめ（以前の約 2 倍）。話しかけやすく、文字も読みやすい */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr); /* 中身が広くても、画面の外へはみ出さない */
+  gap: 12px;
+  pointer-events: none; /* 空いている部分は、後ろの操作ボタンを押せるようにする */
+}
+.askbar > * {
+  pointer-events: auto;
+}
+.askbar__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.askbar__form {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+}
+.askbar__form input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 14px 18px;
+  font-size: 1.4rem;
+}
+.askbar__form button {
+  border-radius: 999px;
+}
+.askbar__form button[type='submit'] {
+  align-self: stretch;
+  padding: 0 34px;
+  font-size: 1.3rem;
+}
+.askbar__form input:focus-visible {
+  outline: none; /* 枠は、丸い外枠全体に付ける */
+}
+.askbar__form:focus-within {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.askbar__mic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border-radius: 50%;
+  border: 0;
+  background: var(--tile-bg);
+  color: var(--accent);
+}
+.askbar__mic svg {
+  width: 32px;
+  height: 32px;
+}
+.askbar__mic--on {
+  background: #d93025;
+  color: #fff;
+  animation: mic-pulse 1.2s ease-out infinite;
+}
+@keyframes mic-pulse {
+  from {
+    box-shadow: 0 0 0 0 rgba(217, 48, 37, 0.5);
+  }
+  to {
+    box-shadow: 0 0 0 12px rgba(217, 48, 37, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .askbar__mic--on {
+    animation: none;
+  }
+}
+.askbar__reply--error {
+  color: var(--ng);
+}
+.askbar__reply {
+  position: relative;
+  padding: 16px 52px 16px 22px;
+  border-radius: 24px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+  max-height: 34vh;
+  overflow-y: auto;
+  font-size: 1.25rem;
+}
+.askbar__reply strong {
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+.askbar__reply p {
+  margin: 0;
+}
+.askbar__reply button {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.5rem;
+}
+.chat-fab {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 20px;
+  gap: 10px;
+  padding: 22px 36px;
+  font-size: 1.3rem;
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-text);
@@ -822,10 +1094,47 @@ footer {
   font-size: 0.85rem;
 }
 
-/* 画面が狭いとき: 操作ボタンの右の余白を詰め、パネルは全幅にする */
-@media (max-width: 600px) {
-  .stage__bottom {
+/* 画面が狭いとき: 質問バーは画面の幅いっぱいになるので、操作ボタンはその上に並べる */
+@media (max-width: 1500px) {
+  .stage__bottom,
+  .stage--slides .stage__bottom {
     padding-right: 16px;
-    padding-bottom: 76px; /* 右下の会話ボタンの上に並べる */
+    padding-bottom: 130px;
+  }
+  .askbar {
+    left: 16px;
+    width: auto;
+  }
+  /* 先生の返答は、操作ボタンの行より上に出す（ボタンに重ねない） */
+  .askbar__reply {
+    margin-bottom: 84px;
+  }
+}
+
+/* スマホでは、大きすぎないように少し戻す */
+@media (max-width: 700px) {
+  .stage__bottom,
+  .stage--slides .stage__bottom {
+    padding-bottom: 104px;
+  }
+  .askbar__mic {
+    width: 52px;
+    height: 52px;
+  }
+  .askbar__form input {
+    padding: 10px 12px;
+    font-size: 1.1rem;
+  }
+  .askbar__form button[type='submit'] {
+    padding: 0 20px;
+    font-size: 1.1rem;
+  }
+  .chat-fab {
+    padding: 16px 22px;
+    font-size: 1.1rem;
+  }
+  .askbar__reply {
+    font-size: 1.05rem;
+    margin-bottom: 70px;
   }
 }

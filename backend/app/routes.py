@@ -6,15 +6,16 @@
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Request, UploadFile, status
 from fastapi.responses import FileResponse
 
 from .agents.teacher import ChatResponder
 from .config import Settings
 from .curriculum import IMAGE_NAME_PATTERN, IMAGES_DIR, SUBJECTS, CurriculumStore
 from .lessons import LessonStore
+from .scenario import MAX_UPLOAD_BYTES, ScenarioError, parse_upload
 from .schemas import (
     AvatarSession,
     ChatRequest,
@@ -103,6 +104,25 @@ async def create_lesson(body: LessonRequest, services: Deps) -> LessonView:
     if unit is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "選んだ単元が見つかりません")
     return services.store.view(services.store.create(unit))
+
+
+@router.post("/original-lessons", status_code=status.HTTP_202_ACCEPTED, dependencies=Guarded)
+async def create_original_lesson(
+    services: Deps,
+    file: Annotated[UploadFile, File(description="授業シナリオ（PDF または .txt / .md）")],
+    media: Annotated[Literal["video", "slides"], Form()] = "slides",
+) -> LessonView:
+    """学校・教育機関のオリジナルの授業。授業シナリオのファイルを受け取り、その流れどおりに授業を作る。
+
+    PDF はこのサーバーでは解析せず、Gemini にそのまま読ませる。ファイルは保存しない。
+    大きさは、手前の UploadLimitMiddleware（main.py）が、受け取りの途中で打ち切る。
+    """
+    data = await file.read(MAX_UPLOAD_BYTES + 1)  # 1 バイト多く読み、超過を見分ける
+    try:
+        scenario = parse_upload(data, file.filename)
+    except ScenarioError as exc:
+        raise HTTPException(exc.status, str(exc))
+    return services.store.view(services.store.create_original(scenario, media))
 
 
 @router.get("/lessons/{lesson_id}", dependencies=[Depends(enforce_rate_limit)])

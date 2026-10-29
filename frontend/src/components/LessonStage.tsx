@@ -22,6 +22,8 @@ interface Props {
   onOpenQuiz: () => void
   onStop: () => void // 先生の話を止める（スライドの説明も、そこで止まる）
   onExit: () => void // 別の授業を選びに戻る
+  screenShare: number // 資料の授業で、スライドが横幅に占める割合（%）。残りが先生（設定画面の値）
+  onOpenSettings: () => void
 }
 
 const STATUS_TEXT: Record<Phase, string> = {
@@ -59,6 +61,8 @@ export function LessonStage({
   onOpenQuiz,
   onStop,
   onExit,
+  screenShare,
+  onOpenSettings,
 }: Props) {
   const lessonVideo = useRef<HTMLVideoElement>(null)
   const [replay, setReplay] = useState(false) // 授業のあとで「もう一度見る」ための表示切り替え
@@ -94,7 +98,12 @@ export function LessonStage({
   }
 
   return (
-    <section className={'stage' + (isSlides ? ' stage--slides' : '')} aria-label="授業">
+    <section
+      className={'stage' + (isSlides ? ' stage--slides' : '')}
+      aria-label="授業"
+      // スライドと先生の幅の比（fr）。CSS の grid-template-columns が使う
+      style={{ '--screen-fr': `${screenShare}fr`, '--teacher-fr': `${100 - screenShare}fr` } as React.CSSProperties}
+    >
       <div className="stage__screen">
         {/* 資料の授業: 動画の代わりにスライド。先生は右上に小さく出る */}
         {isSlides && (
@@ -143,9 +152,14 @@ export function LessonStage({
             {showLessonVideo && <span className="badge badge--video">授業の映像</span>}
           </div>
         </div>
-        <button type="button" onClick={onExit}>
-          別の授業にする
-        </button>
+        <div className="stage__actions">
+          <button type="button" onClick={onOpenSettings}>
+            設定
+          </button>
+          <button type="button" onClick={onExit}>
+            別の授業にする
+          </button>
+        </div>
       </div>
 
       {/* 画面の下: 字幕・状態・操作 */}

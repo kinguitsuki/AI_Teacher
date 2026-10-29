@@ -21,6 +21,7 @@ from google.adk.tools import google_search
 from pydantic import ValidationError
 
 from ..lesson_rules import LessonRejected, build_lesson_context, parse_lesson_json, user_message
+from ..scenario import Scenario
 from ..schemas import Lesson, Source
 from .prompts import CHAT_INSTRUCTION, LESSON_WRITER_INSTRUCTION, RESEARCH_INSTRUCTION
 from .runtime import AgentRuntime
@@ -30,7 +31,14 @@ ModelLike = str | BaseLlm  # 本番はモデル名、テストでは偽モデル
 
 class LessonPlanner(Protocol):
     async def plan(
-        self, *, lesson_id: str, topic: str, grade: str, materials: Sequence[str] = (), media: str = "video"
+        self,
+        *,
+        lesson_id: str,
+        topic: str,
+        grade: str,
+        materials: Sequence[str] = (),
+        media: str = "video",
+        scenario: Scenario | None = None,
     ) -> tuple[Lesson, list[Source]]: ...
 
 
@@ -72,11 +80,25 @@ class AdkLessonPlanner:
         self._timeout = timeout
 
     async def plan(
-        self, *, lesson_id: str, topic: str, grade: str, materials: Sequence[str] = (), media: str = "video"
+        self,
+        *,
+        lesson_id: str,
+        topic: str,
+        grade: str,
+        materials: Sequence[str] = (),
+        media: str = "video",
+        scenario: Scenario | None = None,
     ) -> tuple[Lesson, list[Source]]:
+        # PDF・画像のシナリオは、解析せずに Gemini へそのまま添付する。授業設計のセッションは、終わったら消す
+        # （教員の資料を、メモリに残さない）
+        attachments = [(scenario.data, scenario.mime)] if scenario and scenario.data and scenario.mime else []
         try:
             result = await self._runtime.ask(
-                session_id=lesson_id, text=user_message(topic, grade, materials, media), timeout=self._timeout
+                session_id=lesson_id,
+                text=user_message(topic, grade, materials, media, scenario),
+                timeout=self._timeout,
+                attachments=attachments,
+                forget=True,
             )
         except ValidationError as exc:
             # Workflow が output_schema を検証して投げる。設定ミス（ValueError 全般）を隠さないよう、この型だけ変換する

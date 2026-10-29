@@ -5,12 +5,58 @@
 
 from collections.abc import Sequence
 
+from ..scenario import Scenario
 from ..schemas import Lesson, QuizItem, Slide, Source
+
+
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in text.replace("\n", "。").split("。") if s.strip()]
+
+
+def _scenario_slides(scenario: Scenario) -> list[Slide]:
+    """モック: シナリオの段落（空行で区切る）1 つにつき、スライド 1 枚。段落が 1 つなら、文を 2 つずつに分ける。"""
+    if scenario.text is None:
+        label = "PDF" if scenario.kind == "pdf" else "画像"
+        return [
+            Slide(
+                title=f"{label}を受け取りました",
+                points=[
+                    f"ファイル名: {scenario.name}",
+                    f"モックでは、{label}の中身を読めません",
+                    f"API キーを設定すると、Gemini が{label}の内容どおりに授業を作ります",
+                ],
+                narration=f"{label}のシナリオを受け取りました。モックでは中身を読めないので、API キーを設定すると、シナリオどおりの授業になります。",
+            )
+        ]
+    blocks = [b.strip() for b in scenario.text.split("\n\n") if b.strip()]
+    if len(blocks) == 1:
+        s = _sentences(blocks[0])
+        blocks = ["。".join(s[i : i + 2]) + "。" for i in range(0, len(s), 2)] or blocks
+    slides = []
+    for i, block in enumerate(blocks[:6], 1):  # 授業のスライドは最大 6 枚（sanitize_lesson と同じ）
+        lines = [ln.strip() for ln in block.split("\n") if ln.strip()]
+        has_heading = len(lines) > 1 and len(lines[0]) <= 20
+        body = "\n".join(lines[1:]) if has_heading else block
+        slides.append(
+            Slide(
+                title=lines[0] if has_heading else f"ポイント {i}",
+                points=_sentences(body)[:3],
+                narration=body.replace("\n", " "),
+            )
+        )
+    return slides
 
 
 class MockLessonPlanner:
     async def plan(
-        self, *, lesson_id: str, topic: str, grade: str, materials: Sequence[str] = (), media: str = "video"
+        self,
+        *,
+        lesson_id: str,
+        topic: str,
+        grade: str,
+        materials: Sequence[str] = (),
+        media: str = "video",
+        scenario: Scenario | None = None,
     ) -> tuple[Lesson, list[Source]]:
         # 検索した教材の先頭を、解説に取り込む（RAG の結果が授業に反映されることを、モックでも見せる）
         from_materials = f"教材によると、{materials[0]}" if materials else ""
@@ -28,6 +74,12 @@ class MockLessonPlanner:
             if media == "slides"
             else []
         )
+        if scenario is not None:
+            # オリジナルの授業: シナリオの流れに沿って作る（動画の授業でも、先生の解説はシナリオの内容にする）
+            scenario_slides = _scenario_slides(scenario)
+            if media == "slides":
+                slides = scenario_slides
+            from_materials = f"シナリオによると、{scenario_slides[0].narration}"
         lesson = Lesson(
             allowed=True,
             title=f"{topic}を学ぼう",

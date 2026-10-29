@@ -5,6 +5,7 @@
 """
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from google.adk import Workflow
@@ -38,8 +39,14 @@ class AgentRuntime:
         state: dict | None = None,
         user_id: str = "student",
         timeout: float = 120,
+        attachments: Sequence[tuple[bytes, str]] = (),
+        forget: bool = False,
     ) -> AgentResult:
-        """メッセージを 1 つ送り、最後の最終応答テキストと、検索グラウンディングの出典を返す。"""
+        """メッセージを 1 つ送り、最後の最終応答テキストと、検索グラウンディングの出典を返す。
+
+        attachments: (中身, MIME タイプ) の添付。授業シナリオの PDF を Gemini にそのまま読ませるために使う。
+        forget: True なら、終わったあとセッションを消す。添付の中身（教員の資料）をメモリに残さないため。
+        """
         existing = await self._sessions.get_session(
             app_name=self._app_name, user_id=user_id, session_id=session_id
         )
@@ -48,19 +55,25 @@ class AgentRuntime:
                 app_name=self._app_name, user_id=user_id, session_id=session_id, state=state or {}
             )
 
-        message = types.Content(role="user", parts=[types.Part(text=text)])
+        parts = [types.Part(text=text)]
+        parts += [types.Part.from_bytes(data=data, mime_type=mime) for data, mime in attachments]
+        message = types.Content(role="user", parts=parts)
         final_text = ""
         sources: dict[str, Source] = {}
 
-        async with asyncio.timeout(timeout):
-            async for event in self._runner.run_async(
-                user_id=user_id, session_id=session_id, new_message=message
-            ):
-                _collect_sources(event, sources)
-                if event.is_final_response() and event.content and event.content.parts:
-                    joined = "".join(p.text or "" for p in event.content.parts if not getattr(p, "thought", False))
-                    if joined.strip():
-                        final_text = joined  # Workflow では最後のノード（授業設計）の応答が残る
+        try:
+            async with asyncio.timeout(timeout):
+                async for event in self._runner.run_async(
+                    user_id=user_id, session_id=session_id, new_message=message
+                ):
+                    _collect_sources(event, sources)
+                    if event.is_final_response() and event.content and event.content.parts:
+                        joined = "".join(p.text or "" for p in event.content.parts if not getattr(p, "thought", False))
+                        if joined.strip():
+                            final_text = joined  # Workflow では最後のノード（授業設計）の応答が残る
+        finally:
+            if forget:
+                await self._sessions.delete_session(app_name=self._app_name, user_id=user_id, session_id=session_id)
 
         return AgentResult(text=final_text, sources=list(sources.values()))
 
