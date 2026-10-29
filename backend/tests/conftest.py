@@ -18,6 +18,7 @@ def make_settings(**overrides) -> Settings:
     """実環境の .env や環境変数に左右されないテスト用設定（既定はモックモード）。"""
     base = dict(
         video_cache_dir=_CACHE_DIR,
+        curriculum_db_path=f"{_CACHE_DIR}/curriculum.sqlite3",
         mock_video_delay_seconds=0,
         _env_file=None,
         mock_mode=True,

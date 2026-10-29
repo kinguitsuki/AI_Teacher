@@ -44,7 +44,7 @@ def test_api_docs_are_disabled_by_default(client):
 def test_access_code_protects_expensive_endpoints():
     settings = make_settings(demo_access_code="s3cret")
     with TestClient(create_app(settings)) as c:
-        body = {"topic": "光合成"}
+        body = {"unit_id": "sci-photosynthesis"}
         assert c.post("/api/lessons", json=body).status_code == 401
         assert c.post("/api/lessons", json=body, headers={"X-Demo-Code": "wrong"}).status_code == 401
         assert c.post("/api/avatar/session").status_code == 401
@@ -54,24 +54,27 @@ def test_access_code_protects_expensive_endpoints():
 
 def test_rate_limit_returns_429():
     with TestClient(create_app(make_settings(rate_limit_per_minute=3))) as c:
-        statuses = [c.post("/api/lessons", json={"topic": "光合成"}).status_code for _ in range(5)]
+        statuses = [c.post("/api/lessons", json={"unit_id": "sci-photosynthesis"}).status_code for _ in range(5)]
     assert statuses == [202, 202, 202, 429, 429]
 
 
-def test_topic_validation(client):
-    assert client.post("/api/lessons", json={"topic": "a"}).status_code == 422
-    assert client.post("/api/lessons", json={"topic": "あ" * 201}).status_code == 422
-    assert client.post("/api/lessons", json={"topic": "光合成", "grade": "大学生"}).status_code == 422
+def test_unit_id_validation(client):
+    """単元 ID は決まった形（小文字・数字・ハイフン）だけ。SQL や自由な文章は、検索に届く前に弾く。"""
+    for bad in ["", "A", "x" * 61, "sci photosynthesis", "x'; DROP TABLE units;--", "../etc/passwd", "光合成"]:
+        assert client.post("/api/lessons", json={"unit_id": bad}).status_code == 422, bad
     assert client.post("/api/lessons", json={}).status_code == 422
+    assert client.post("/api/lessons", json={"topic": "光合成"}).status_code == 422  # 自由入力の題材は受け付けない
+    assert client.get("/api/curriculum").status_code == 200  # DB が壊れていないこと
     assert client.post("/api/lessons/" + "0" * 32 + "/chat", json={"message": ""}).status_code == 422
     assert client.post("/api/lessons/" + "0" * 32 + "/chat", json={"message": "あ" * 301}).status_code == 422
 
 
-def test_control_characters_and_newlines_are_normalized(client):
-    created = client.post("/api/lessons", json={"topic": "光合成\x00\n\n\nを教えて"})
-    assert created.status_code == 202
-    body = wait_for_lesson(client, created.json()["id"])
-    assert body["topic"] == "光合成 を教えて"
+def test_chat_message_is_normalized(client):
+    lesson_id = client.post("/api/lessons", json={"unit_id": "sci-photosynthesis"}).json()["id"]
+    wait_for_lesson(client, lesson_id)
+    reply = client.post(f"/api/lessons/{lesson_id}/chat", json={"message": "葉は\x00\n\n\nなぜ緑？"})
+    assert reply.status_code == 200
+    assert "葉は なぜ緑?" in reply.json()["reply"]  # 制御文字は除かれ、改行は空白 1 つになり、全角記号は NFKC で正規化される
 
 
 def test_planner_errors_are_not_leaked_to_the_client():
@@ -80,7 +83,7 @@ def test_planner_errors_are_not_leaked_to_the_client():
             raise RuntimeError("secret-api-key-123 leaked in upstream error")
 
     with TestClient(create_app(make_settings(), planner=Boom())) as c:
-        lesson_id = c.post("/api/lessons", json={"topic": "光合成"}).json()["id"]
+        lesson_id = c.post("/api/lessons", json={"unit_id": "sci-photosynthesis"}).json()["id"]
         body = wait_for_lesson(c, lesson_id)
 
     assert body["status"] == "failed"

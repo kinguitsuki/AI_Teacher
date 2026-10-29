@@ -15,12 +15,12 @@ afterEach(() => {
 describe('api クライアント', () => {
   it('授業の作成は POST で、JSON を送る', async () => {
     const fetchMock = mockFetch(202, { id: 'x' })
-    await api.createLesson('光合成', '中学生')
+    await api.createLesson('sci-photosynthesis')
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('/api/lessons')
     expect(init.method).toBe('POST')
-    expect(JSON.parse(init.body as string)).toEqual({ topic: '光合成', grade: '中学生' })
+    expect(JSON.parse(init.body as string)).toEqual({ unit_id: 'sci-photosynthesis' })
     expect(new Headers(init.headers).get('Content-Type')).toBe('application/json')
   })
 
@@ -40,8 +40,8 @@ describe('api クライアント', () => {
   })
 
   it('422 の検証エラー（配列）は汎用の文言にする。内部の詳細を画面に出さない', async () => {
-    mockFetch(422, { detail: [{ loc: ['body', 'topic'], msg: 'internal detail' }] })
-    const error = await api.createLesson('a', '中学生').catch((e: unknown) => e)
+    mockFetch(422, { detail: [{ loc: ['body', 'unit_id'], msg: 'internal detail' }] })
+    const error = await api.createLesson('x').catch((e: unknown) => e)
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).message).toBe('入力内容を確認してください。')
   })

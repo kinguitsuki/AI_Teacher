@@ -14,8 +14,9 @@ from datetime import date
 from pathlib import Path
 
 from .agents.teacher import LessonPlanner
+from .curriculum import Retriever, Unit
 from .guard import looks_unsafe
-from .lesson_rules import LessonRejected, build_video_prompt, sanitize_lesson
+from .lesson_rules import LessonRejected, attach_slide_images, build_video_prompt, sanitize_lesson
 from .schemas import Lesson, LessonView, Source
 from .services.video import VideoCache, VideoGenerationError, VideoGenerator
 
@@ -30,6 +31,10 @@ class LessonRecord:
     id: str
     topic: str
     grade: str
+    subject: str = ""
+    media: str = "video"
+    unit: Unit | None = None
+    references: list[str] = field(default_factory=list)
     status: str = "planning"
     video_status: str = "pending"
     lesson: Lesson | None = None
@@ -44,6 +49,7 @@ class LessonStore:
         self,
         *,
         planner: LessonPlanner,
+        retriever: Retriever,
         video_generator: VideoGenerator | None,
         cache: VideoCache | None,
         max_stored: int,
@@ -52,6 +58,7 @@ class LessonStore:
         video_concurrency: int = 2,
     ) -> None:
         self._planner = planner
+        self._retriever = retriever
         self._video = video_generator
         self._cache = cache
         self._max_stored = max_stored
@@ -64,8 +71,15 @@ class LessonStore:
         self._videos_today = 0
 
     # ---- 公開 API ----
-    def create(self, topic: str, grade: str) -> LessonRecord:
-        record = LessonRecord(id=uuid.uuid4().hex, topic=topic, grade=grade)
+    def create(self, unit: Unit) -> LessonRecord:
+        record = LessonRecord(
+            id=uuid.uuid4().hex,
+            topic=unit.title,
+            grade=unit.grade,
+            subject=unit.subject,
+            media=unit.media,
+            unit=unit,
+        )
         self._records[record.id] = record
         while len(self._records) > self._max_stored:
             self._records.popitem(last=False)
@@ -81,6 +95,10 @@ class LessonStore:
         return LessonView(
             id=record.id,
             topic=record.topic,
+            subject=record.subject,
+            grade=record.grade,
+            media=record.media,  # type: ignore[arg-type]
+            references=record.references,
             status=record.status,  # type: ignore[arg-type]
             video_status=record.video_status,  # type: ignore[arg-type]
             lesson=record.lesson,
@@ -96,13 +114,26 @@ class LessonStore:
             if looks_unsafe(record.topic):
                 return self._refuse(record, REFUSAL_MESSAGE)
 
-            lesson, sources = await self._planner.plan(lesson_id=record.id, topic=record.topic, grade=record.grade)
-            lesson = sanitize_lesson(lesson)
+            # RAG: 選んだ単元に関係する教材を検索し、授業づくりの入力に添える
+            chunks = await self._retriever.retrieve(record.unit) if record.unit else []
+            record.references = list(dict.fromkeys(c.unit_title for c in chunks))
+            lesson, sources = await self._planner.plan(
+                lesson_id=record.id,
+                topic=record.topic,
+                grade=record.grade,
+                materials=[c.text for c in chunks],
+                media=record.media,
+            )
+            lesson = sanitize_lesson(lesson, record.media)
             if not lesson.allowed:
                 return self._refuse(record, lesson.refusal_reason or REFUSAL_MESSAGE)
+            lesson = attach_slide_images(lesson, chunks)  # スライドの画像は、教材 DB のものだけを付ける
 
             record.lesson, record.sources, record.status = lesson, sources, "planned"
-            await self._make_video(record, lesson)
+            if record.media == "slides":
+                record.video_status = "skipped"  # 資料で進める授業は、動画を作らない（費用もかからない）
+            else:
+                await self._make_video(record, lesson)
             record.status = "ready"
         except LessonRejected as exc:
             log.warning("lesson rejected: %s", exc)

@@ -7,6 +7,16 @@ export interface QuizItem {
   explanation: string
 }
 
+export interface Slide {
+  title: string
+  points: string[]
+  narration: string
+  image_url: string | null // 教材 DB の資料の画像（バックエンドが決める）
+  image_alt: string | null
+}
+
+export type Media = 'video' | 'slides' // 映像で見せる / 資料（まとめ・画像）で対話しながら進める
+
 export interface Lesson {
   allowed: boolean
   refusal_reason: string | null
@@ -16,6 +26,7 @@ export interface Lesson {
   key_points: string[]
   quiz: QuizItem[]
   video_prompt_en: string
+  slides: Slide[]
 }
 
 export interface Source {
@@ -27,9 +38,28 @@ export type LessonStatus = 'planning' | 'planned' | 'ready' | 'refused' | 'faile
 export type VideoStatus = 'pending' | 'generating' | 'ready' | 'skipped' | 'failed'
 export type Grade = '小学生' | '中学生' | '高校生'
 
+export const SUBJECTS = ['国語', '数学', '理科', '社会', '英語'] as const
+
+export interface CurriculumUnit {
+  id: string
+  grade: Grade
+  title: string
+  summary: string
+  media: Media
+}
+
+export interface CurriculumSubject {
+  subject: string
+  units: CurriculumUnit[]
+}
+
 export interface LessonView {
   id: string
   topic: string
+  subject: string
+  grade: string
+  media: Media
+  references: string[] // 授業づくりに使った教材（単元名）
   status: LessonStatus
   video_status: VideoStatus
   lesson: Lesson | null

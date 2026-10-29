@@ -1,0 +1,138 @@
+import { useEffect, useState } from 'react'
+import { api } from '../api'
+import { GRADES, countByGrade, filterUnits, unitsOf, type GradeFilter } from '../curriculum'
+import { SUBJECTS, type CurriculumSubject } from '../types'
+import { SubjectIcon } from './SubjectIcon'
+
+interface Props {
+  busy: boolean
+  onSubmit: (unitId: string) => void
+}
+
+/**
+ * 授業の選択画面。2 段階:
+ *   ① 教科のタイル（アイコン付きのボックス）を選ぶ
+ *   ② その教科の単元のタイルを、学年で絞り込んで選び、「授業を始める」を押す
+ */
+export function CurriculumPicker({ busy, onSubmit }: Props) {
+  const [subjects, setSubjects] = useState<CurriculumSubject[] | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [subject, setSubject] = useState<string | null>(null)
+  const [grade, setGrade] = useState<GradeFilter>('すべて')
+  const [unitId, setUnitId] = useState<string | null>(null)
+
+  const load = () => {
+    setLoadFailed(false)
+    api
+      .getCurriculum()
+      .then((body) => setSubjects(body.subjects))
+      .catch(() => setLoadFailed(true))
+  }
+  useEffect(load, [])
+
+  const chooseSubject = (next: string | null) => {
+    setSubject(next)
+    setGrade('すべて')
+    setUnitId(null)
+  }
+
+  const error = loadFailed && (
+    <p role="alert" className="notice notice--error">
+      教科の一覧を読み込めませんでした。{' '}
+      <button type="button" onClick={load}>
+        もう一度読み込む
+      </button>
+    </p>
+  )
+
+  // ① 教科を選ぶ
+  if (subject === null) {
+    return (
+      <section className="card picker" aria-label="授業の選択">
+        <h2>どの教科を学ぶ？</h2>
+        {error}
+        {!subjects && !loadFailed && <p className="muted">読み込み中…</p>}
+        <div className="tiles" role="group" aria-label="教科">
+          {SUBJECTS.map((s) => {
+            const count = subjects ? unitsOf(subjects, s).length : 0
+            return (
+              <button key={s} type="button" className="tile" disabled={!subjects || count === 0} onClick={() => chooseSubject(s)}>
+                <span className="tile__icon">
+                  <SubjectIcon subject={s} />
+                </span>
+                <span className="tile__name">{s}</span>
+                <span className="tile__count">{subjects ? `${count} 単元` : '…'}</span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+    )
+  }
+
+  // ② 単元を選ぶ
+  const all = subjects ? unitsOf(subjects, subject) : []
+  const counts = countByGrade(all)
+  const shown = filterUnits(all, grade)
+  const selected = shown.find((u) => u.id === unitId) ?? null
+
+  return (
+    <section className="card picker" aria-label="授業の選択">
+      <div className="picker__bar">
+        <div className="picker__title">
+          <span className="tile__icon">
+            <SubjectIcon subject={subject} />
+          </span>
+          <h2>{subject}の授業</h2>
+        </div>
+        <button type="button" disabled={busy} onClick={() => chooseSubject(null)}>
+          ← 教科を選びなおす
+        </button>
+      </div>
+
+      <div className="picker__tabs" role="group" aria-label="学年">
+        {(['すべて', ...GRADES] as GradeFilter[]).map((g) => (
+          <button
+            key={g}
+            type="button"
+            className={'tab' + (g === grade ? ' tab--on' : '')}
+            aria-pressed={g === grade}
+            disabled={busy || counts[g] === 0}
+            onClick={() => setGrade(g)}
+          >
+            {g}
+            <span className="muted"> ({counts[g]})</span>
+          </button>
+        ))}
+      </div>
+
+      {shown.length === 0 && <p className="muted">この条件の単元はまだありません。</p>}
+      <ul className="units" role="radiogroup" aria-label="単元">
+        {shown.map((u) => (
+          <li key={u.id}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={u.id === selected?.id}
+              className={'unit' + (u.id === selected?.id ? ' unit--on' : '')}
+              disabled={busy}
+              onClick={() => setUnitId(u.id)}
+            >
+              <span className="unit__title">
+                {u.title} <span className="unit__grade">{u.grade}</span>
+                <span className="unit__grade">{u.media === 'video' ? '映像つき' : '資料で学ぶ'}</span>
+              </span>
+              <span className="muted unit__summary">{u.summary}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      <div className="picker__actions">
+        <button type="button" className="primary" disabled={busy || !selected} onClick={() => selected && onSubmit(selected.id)}>
+          {busy ? '準備中…' : selected ? `「${selected.title}」の授業を始める` : '単元を選んでください'}
+        </button>
+      </div>
+    </section>
+  )
+}

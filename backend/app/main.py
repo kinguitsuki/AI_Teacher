@@ -15,6 +15,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .agents.mock import MockChatResponder, MockLessonPlanner
 from .agents.teacher import AdkChatResponder, AdkLessonPlanner, ChatResponder, LessonPlanner
 from .config import Settings, export_google_credentials, get_settings
+from .curriculum import CurriculumStore, Embedder, GeminiEmbedder, Retriever
 from .lessons import LessonStore
 from .routes import Services, router
 from .security import RateLimiter
@@ -29,8 +30,12 @@ def build_services(
     responder: ChatResponder | None = None,
     video_generator: VideoGenerator | None = None,
     cache: VideoCache | None = None,
+    embedder: Embedder | None = None,
 ) -> Services:
     """モックか本物かをここで決める。各引数を渡すと、その部分だけを上書きできる（テスト用）。"""
+    curriculum = CurriculumStore(settings.curriculum_db_path)
+    curriculum.seed_if_empty(settings.curriculum_seed_path)
+
     if settings.use_mock:
         planner = planner or MockLessonPlanner()
         responder = responder or MockChatResponder()
@@ -50,16 +55,21 @@ def build_services(
                 timeout=settings.video_timeout_seconds,
             )
         cache = cache or VideoCache(settings.video_cache_dir)
+        embedder = embedder or GeminiEmbedder(settings.google_api_key.get_secret_value(), settings.embedding_model)
+
+    # モックでは埋め込みを使わず、文字の重なりで検索する（キーなしでも RAG の流れが動く）
+    retriever = Retriever(curriculum, embedder, top_k=settings.retrieval_top_k)
 
     store = LessonStore(
         planner=planner,
+        retriever=retriever,
         video_generator=video_generator,
         cache=cache,
         max_stored=settings.max_stored_lessons,
         max_videos_per_day=settings.max_videos_per_day,
         mock=settings.use_mock,
     )
-    return Services(settings=settings, store=store, responder=responder)
+    return Services(settings=settings, store=store, responder=responder, curriculum=curriculum)
 
 
 def create_app(settings: Settings | None = None, **overrides) -> FastAPI:

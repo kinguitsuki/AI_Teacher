@@ -12,6 +12,7 @@
   --notice-text: #5c4600;
   --error-bg: #fde8e6;
   --stage-bg: #0b1020;
+  --tile-bg: #eaf3ff;
   --radius: 14px;
   font-family: system-ui, 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', sans-serif;
   line-height: 1.6;
@@ -32,6 +33,7 @@
     --notice-text: #f3e2a9;
     --error-bg: #432320;
     --stage-bg: #05070d;
+    --tile-bg: #1d2740;
   }
 }
 
@@ -105,6 +107,9 @@ button.primary {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
+[hidden] {
+  display: none !important;
+}
 
 .notice {
   background: var(--notice-bg);
@@ -124,65 +129,11 @@ button.primary {
   color: var(--ng);
 }
 
-/* ---- テーマ入力（授業の開始前） ---- */
-.topic-form label {
-  font-weight: 600;
-}
-.topic-form__row {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: 1fr;
-  margin: 8px 0;
-}
-@media (min-width: 640px) {
-  .topic-form__row {
-    grid-template-columns: 1fr auto auto;
-  }
-}
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.chip {
-  border-radius: 999px;
-  padding: 4px 12px;
-  font-size: 0.9rem;
-}
-
-/* ---- 授業が始まったあとのテーマ表示 ---- */
-.lesson-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.lesson-header h2 {
-  margin: 0;
-  font-size: 1.25rem;
-}
-
-/* ---- レイアウト: 授業の画面を主役に、対話は横（スマホでは下） ---- */
-.layout {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: 1fr;
-  align-items: start;
-}
-/* 会話パネルは、開いたときだけ横に出る（閉じているあいだは授業の画面が横幅いっぱい） */
-@media (min-width: 960px) {
-  .layout--with-chat {
-    grid-template-columns: minmax(0, 7fr) minmax(300px, 4fr);
-  }
-  .layout--with-chat .dialogue {
-    position: sticky;
-    top: 16px;
-  }
-}
-
-/* ---- ① テーマを選ぶ画面 ---- */
+/* =========================================================
+   ① 授業の選択画面（教科のタイル → 単元）
+   ========================================================= */
 .app--home {
-  max-width: 760px;
+  max-width: 820px;
   min-height: 100dvh;
   align-content: center;
 }
@@ -202,34 +153,172 @@ button.primary {
 .access input {
   margin-top: 4px;
 }
-.lesson-header__actions {
+
+.picker {
+  display: grid;
+  gap: 16px;
+}
+.picker h2 {
+  margin: 0;
+}
+.picker__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.picker__title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.picker__title .tile__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+.picker__title .tile__icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* 教科のタイル（アイコン + 名前） */
+.tiles {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); /* 広い画面では 5 教科が 1 行に並ぶ */
+}
+.tile {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 20px 12px;
+  border-radius: 18px;
+  text-align: center;
+}
+.tile:hover:not(:disabled) {
+  border-color: var(--accent);
+  box-shadow: 0 4px 16px rgba(47, 107, 255, 0.15);
+}
+.tile__icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: var(--tile-bg);
+  color: var(--accent);
+}
+.tile__icon svg {
+  width: 36px;
+  height: 36px;
+}
+.tile__name {
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+.tile__count {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.picker__tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-.count {
-  display: inline-block;
-  min-width: 1.4em;
-  margin-left: 6px;
-  padding: 0 6px;
+.tab {
   border-radius: 999px;
+  padding: 6px 16px;
+}
+.tab--on {
   background: var(--accent);
   color: var(--accent-text);
-  font-size: 0.8rem;
-  text-align: center;
+  border-color: var(--accent);
+  font-weight: 600;
 }
-.layout__main {
-  display: grid;
-  gap: 16px;
+.tab--on .muted {
+  color: inherit;
 }
 
-/* ---- 授業の画面（先生と映像が入れ替わる） ---- */
-.stage__screen {
-  position: relative;
-  aspect-ratio: 16 / 9;
+/* 単元のタイル */
+.units {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+.unit {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 14px;
+  border-radius: 16px;
+  text-align: left;
+}
+.unit--on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: var(--tile-bg);
+}
+.unit__title {
+  font-weight: 700;
+}
+.unit__grade {
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.unit__summary {
+  margin: 0;
+  font-size: 0.9rem;
+}
+.picker__actions {
+  display: flex;
+  justify-content: flex-end;
+  position: sticky;
+  bottom: 12px;
+}
+.picker__actions button {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+
+/* =========================================================
+   ② 授業の画面（動画が全面。会話は右下のボタンから）
+   ========================================================= */
+.app--lesson {
+  max-width: none;
+  padding: 0;
+  gap: 0;
+}
+/* 通信エラーなどは、動画の上に重ねて見せる */
+.app--lesson > .notice {
+  position: fixed;
+  top: 72px;
+  left: 16px;
+  right: 16px;
+  z-index: 5;
+}
+.stage {
+  position: fixed;
+  inset: 0;
   background: var(--stage-bg);
-  border-radius: 10px;
+  color: #fff;
   overflow: hidden;
+}
+.stage__screen {
+  position: absolute;
+  inset: 0;
   display: grid;
   place-items: center;
 }
@@ -244,17 +333,15 @@ button.primary {
 .stage__lesson {
   object-fit: contain;
   background: #000;
-}
-[hidden] {
-  display: none !important;
+  cursor: pointer;
 }
 
 .teacher {
   display: grid;
   place-items: center;
-  width: 28%;
+  width: min(28vw, 32vh);
   aspect-ratio: 1;
-  margin-bottom: 14%; /* 下の字幕と重ならないよう、少し上へ */
+  margin-bottom: 8vh; /* 下の字幕と重ならないよう、少し上へ */
   border-radius: 50%;
   background: linear-gradient(135deg, #6b95ff, #9b7bff);
   color: #fff;
@@ -277,10 +364,199 @@ button.primary {
   }
 }
 
-.badge {
+/* ---- 資料（スライド）の授業: 動画の代わりに、スライドを大きく。先生は右上に小さく出る ---- */
+.board {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 84px;
+  bottom: 190px;
+  left: 24px;
+  right: calc(min(24vw, 240px) + 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 24px;
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+.board__slide {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: board-in 0.35s ease-out;
+}
+@keyframes board-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board__slide {
+    animation: none;
+  }
+}
+.board h2 {
+  margin: 0;
+  font-size: clamp(1.3rem, 3vw, 2rem);
+}
+.board__slide--title {
+  justify-content: center;
+}
+.board__kicker {
+  margin: 0;
+  color: var(--accent);
+  font-weight: 700;
+}
+.board__body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+.board__body--with-image {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+}
+.board ul {
+  margin: 0;
+  padding-left: 1.3rem;
+  display: grid;
+  gap: 10px;
+  font-size: clamp(1rem, 2vw, 1.4rem);
+}
+.board img {
+  width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 12px;
+}
+.board__nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.board .board__nav button {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+/* 先生は右上に小さく（HeyGen の映像も、このサイズの枠になる） */
+.stage--slides .stage__avatar {
+  inset: 84px 24px auto auto;
+  width: min(24vw, 240px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 20px;
+  object-fit: cover;
+}
+.stage--slides .teacher {
+  position: absolute;
+  top: 84px;
+  right: 24px;
+  width: min(24vw, 240px);
+  margin: 0;
+  border-radius: 20px;
+  font-size: 1.2rem;
+}
+
+/* 資料の授業は、上の帯・スライド・下の帯を縦に並べる（動画と違い、重ねない） */
+.stage--slides {
+  display: flex;
+  flex-direction: column;
+}
+.stage--slides .stage__top {
+  position: static;
+  order: 0;
+  background: none;
+  padding: 14px 16px 10px;
+}
+.stage--slides .stage__screen {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  min-height: 0;
+  order: 1;
+  display: block;
+}
+.stage--slides .stage__bottom {
+  position: static;
+  order: 2;
+  background: none;
+  padding: 10px 150px 16px 16px;
+}
+.stage--slides .board {
+  top: 0;
+  bottom: 0;
+  left: 16px;
+  right: calc(min(24vw, 240px) + 32px);
+}
+.stage--slides .stage__avatar {
+  inset: 0 16px auto auto;
+}
+.stage--slides .teacher {
+  top: 0;
+  right: 16px;
+}
+
+@media (max-width: 700px) {
+  .stage--slides .stage__bottom {
+    padding: 10px 16px 76px; /* 右下の会話ボタンの上に並べる */
+  }
+  .stage--slides .board {
+    top: 72px; /* 右上の先生の小さな枠の下から */
+    left: 12px;
+    right: 12px;
+    padding: 14px;
+  }
+  .board__body--with-image {
+    grid-template-columns: 1fr;
+  }
+  .stage--slides .stage__avatar,
+  .stage--slides .teacher {
+    top: 0;
+    right: 12px;
+    width: 64px;
+    border-radius: 14px;
+    font-size: 0.8rem;
+  }
+}
+
+/* 画面の上: 教科・題名と「別の授業にする」 */
+.stage__top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 32px;
+  background: linear-gradient(rgba(0, 0, 0, 0.65), transparent);
+}
+.stage__top h1 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.stage__subject {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+.stage__badges {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+.badge {
   padding: 2px 10px;
   border-radius: 999px;
   background: var(--accent);
@@ -288,63 +564,145 @@ button.primary {
   font-size: 0.8rem;
 }
 .badge--wait {
-  left: 10px;
-  right: auto;
   background: #f0b429;
   color: #3a2a00;
 }
 .badge--video {
-  left: 10px;
-  right: auto;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(255, 255, 255, 0.22);
   color: #fff;
 }
 
-/* 字幕: 先生がいま話している 1 文 */
-.stage__caption {
+/* 画面の下: 字幕・状態・操作ボタン（右下の会話ボタンと重ならないよう、右を空ける） */
+.stage__bottom {
   position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 12px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  gap: 8px;
+  padding: 40px 150px 16px 16px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+}
+.stage__caption {
   margin: 0;
+  justify-self: start;
+  max-width: 60ch;
   padding: 8px 14px;
   border-radius: 10px;
-  background: rgba(0, 0, 0, 0.72);
-  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
   font-size: 1.05rem;
 }
-
 .stage__status {
-  margin-top: 8px;
+  margin: 0;
+  font-size: 0.9rem;
+  color: rgba(255, 255, 255, 0.85);
+}
+.stage .notice {
+  margin: 0;
+  justify-self: start;
+  max-width: 60ch;
+  font-size: 0.85rem;
 }
 .stage__controls {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 8px;
+}
+.stage button:not(.primary) {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(6px);
+}
+.stage button:disabled {
+  opacity: 0.4;
 }
 
-/* ---- 授業ノート ---- */
-.notes ul {
-  margin: 0.25rem 0 0.5rem;
-  padding-left: 1.25rem;
+/* 右下の「会話」ボタン */
+.chat-fab {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+  font-weight: 700;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.count {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #fff;
+  color: #1c2233;
+  font-size: 0.8rem;
+  text-align: center;
 }
 
-/* ---- 先生との対話 ---- */
+/* 会話のパネル: 右から出る（動画は隠さず、横に重ねる） */
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  width: min(420px, 100vw);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 16px;
+  overflow-y: auto;
+  background: var(--surface);
+  color: var(--text);
+  border-left: 1px solid var(--border);
+  box-shadow: -8px 0 32px rgba(0, 0, 0, 0.3);
+}
+.drawer__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.drawer__bar h2 {
+  margin: 0;
+}
+.drawer .card {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.drawer .notes {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.drawer button:not(.primary) {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+/* 先生との対話 */
 .dialogue {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 .dialogue h2 {
-  margin: 0;
+  display: none; /* 見出しは、パネルの上の帯にある */
 }
 .dialogue__log {
   display: grid;
   align-content: start;
   gap: 8px;
-  min-height: 240px;
-  max-height: min(60vh, 520px);
+  min-height: 160px;
+  max-height: 48vh;
   overflow-y: auto;
 }
 .bubble {
@@ -369,6 +727,11 @@ button.primary {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 8px;
+}
+
+.notes ul {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.25rem;
 }
 
 /* ---- クイズのポップアップ ---- */
@@ -457,4 +820,12 @@ button.primary {
 
 footer {
   font-size: 0.85rem;
+}
+
+/* 画面が狭いとき: 操作ボタンの右の余白を詰め、パネルは全幅にする */
+@media (max-width: 600px) {
+  .stage__bottom {
+    padding-right: 16px;
+    padding-bottom: 76px; /* 右下の会話ボタンの上に並べる */
+  }
 }

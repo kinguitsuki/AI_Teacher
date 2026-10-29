@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { useAvatar } from '../hooks/useAvatar'
 import type { Phase } from '../lessonFlow'
+import type { Media, Slide } from '../types'
+import { SlideBoard } from './SlideBoard'
 
 type Avatar = ReturnType<typeof useAvatar>
 
@@ -11,17 +13,24 @@ interface Props {
   videoPreparing: boolean // 映像を生成中か
   caption: string | null // 先生がいま話している内容（字幕）
   canQuiz: boolean
+  heading: { label: string; title: string } // 画面の上に出す教科・学年と題名
+  media: Media // video: 映像で見せる / slides: 資料（スライド）で進める
+  slides: Slide[]
+  slideIndex: number
+  onSlideIndex: (index: number) => void
   onVideoEnded: () => void
   onOpenQuiz: () => void
+  onStop: () => void // 先生の話を止める（スライドの説明も、そこで止まる）
+  onExit: () => void // 別の授業を選びに戻る
 }
 
 const STATUS_TEXT: Record<Phase, string> = {
-  idle: 'テーマを決めると、先生が授業を始めます。',
+  idle: '授業を選ぶと、先生が授業を始めます。',
   planning: '先生が授業を考えています…',
   intro: '先生の話を聞いて、結果を予想してみよう。',
   waiting_video: '映像をつくっています。もう少しお待ちください…',
   watching: '映像を見てみよう。',
-  explaining: '先生が解説しています。',
+  explaining: '先生が説明しています。',
   qa: '質問タイムです。わからないことを先生に聞いてみよう。',
   quiz: 'クイズに挑戦中です。',
   finished: '授業は終わりです。まだ質問できます。',
@@ -34,12 +43,29 @@ const STATUS_TEXT: Record<Phase, string> = {
  *   先生が導入を話す → 映像に切り替わる → 映像が終わると先生が戻る
  * アバターの <video> は SDK が映像を流し込む先なので、映像表示中も外さず、隠すだけにする。
  */
-export function LessonStage({ avatar, phase, videoSrc, videoPreparing, caption, canQuiz, onVideoEnded, onOpenQuiz }: Props) {
+export function LessonStage({
+  avatar,
+  phase,
+  videoSrc,
+  videoPreparing,
+  caption,
+  canQuiz,
+  heading,
+  media,
+  slides,
+  slideIndex,
+  onSlideIndex,
+  onVideoEnded,
+  onOpenQuiz,
+  onStop,
+  onExit,
+}: Props) {
   const lessonVideo = useRef<HTMLVideoElement>(null)
   const [replay, setReplay] = useState(false) // 授業のあとで「もう一度見る」ための表示切り替え
   const { mode, speaking, muted, notice } = avatar
 
-  const showLessonVideo = !!videoSrc && (phase === 'watching' || replay)
+  const isSlides = media === 'slides'
+  const showLessonVideo = !isSlides && !!videoSrc && (phase === 'watching' || replay)
   const canReplay = !!videoSrc && (phase === 'explaining' || phase === 'qa' || phase === 'finished')
   const canTalkToAvatar = mode === 'heygen' || mode === 'connecting'
 
@@ -60,9 +86,27 @@ export function LessonStage({ avatar, phase, videoSrc, videoPreparing, caption, 
     setReplay(false)
   }
 
+  const togglePlay = () => {
+    const video = lessonVideo.current
+    if (!video) return
+    if (video.paused) void video.play().catch(() => undefined)
+    else video.pause()
+  }
+
   return (
-    <section className="card stage" aria-label="授業">
+    <section className={'stage' + (isSlides ? ' stage--slides' : '')} aria-label="授業">
       <div className="stage__screen">
+        {/* 資料の授業: 動画の代わりにスライド。先生は右上に小さく出る */}
+        {isSlides && (
+          <SlideBoard
+            title={heading.title}
+            slides={slides}
+            index={slideIndex}
+            canNavigate={phase === 'qa' || phase === 'finished'}
+            onIndex={onSlideIndex}
+          />
+        )}
+
         {/* 先生（HeyGen のアバター。使えないときはイラスト） */}
         <video ref={avatar.videoRef} className="stage__avatar" autoPlay playsInline hidden={showLessonVideo || mode !== 'heygen'} />
         {!showLessonVideo && mode !== 'heygen' && (
@@ -77,30 +121,46 @@ export function LessonStage({ avatar, phase, videoSrc, videoPreparing, caption, 
             ref={lessonVideo}
             className="stage__lesson"
             src={videoSrc}
-            controls
             playsInline
+            title="クリックで一時停止・再生"
             hidden={!showLessonVideo}
+            onClick={togglePlay}
             onEnded={handleEnded}
             onError={handleEnded} // 読み込めなかったときも、授業が止まらないよう先生に戻る
           />
         )}
 
-        {!showLessonVideo && videoPreparing && <span className="badge badge--wait">映像を準備中…</span>}
-        {!showLessonVideo && speaking && <span className="badge">話し中</span>}
-        {showLessonVideo && <span className="badge badge--video">授業の映像</span>}
+      </div>
+
+      {/* 画面の上: 教科・題名・状態のバッジ・別の授業へ */}
+      <div className="stage__top">
+        <div>
+          <span className="stage__subject">{heading.label}</span>
+          <h1>{heading.title}</h1>
+          <div className="stage__badges">
+            {!showLessonVideo && videoPreparing && <span className="badge badge--wait">映像を準備中…</span>}
+            {!showLessonVideo && speaking && <span className="badge">話し中</span>}
+            {showLessonVideo && <span className="badge badge--video">授業の映像</span>}
+          </div>
+        </div>
+        <button type="button" onClick={onExit}>
+          別の授業にする
+        </button>
+      </div>
+
+      {/* 画面の下: 字幕・状態・操作 */}
+      <div className="stage__bottom">
         {!showLessonVideo && caption && (
           <p className="stage__caption" aria-live="polite">
             {caption}
           </p>
         )}
-      </div>
+        <p role="status" className="stage__status">
+          {STATUS_TEXT[phase]}
+        </p>
+        {notice && <p className="notice">{notice}</p>}
 
-      <p role="status" className="muted stage__status">
-        {STATUS_TEXT[phase]}
-      </p>
-      {notice && <p className="notice">{notice}</p>}
-
-      <div className="stage__controls">
+        <div className="stage__controls">
         {canQuiz && (
           <button type="button" className="primary" onClick={onOpenQuiz}>
             {phase === 'finished' ? 'もう一度クイズ' : 'クイズに進む'}
@@ -116,7 +176,7 @@ export function LessonStage({ avatar, phase, videoSrc, videoPreparing, caption, 
             映像をもう一度見る
           </button>
         )}
-        <button type="button" onClick={avatar.interrupt} disabled={!speaking}>
+        <button type="button" onClick={onStop} disabled={!speaking}>
           話を止める
         </button>
         {canTalkToAvatar ? (
@@ -133,6 +193,7 @@ export function LessonStage({ avatar, phase, videoSrc, videoPreparing, caption, 
             アバターに接続
           </button>
         )}
+        </div>
       </div>
     </section>
   )

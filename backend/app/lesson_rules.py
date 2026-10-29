@@ -2,8 +2,10 @@
 
 import json
 import re
+from collections.abc import Sequence
 
-from .schemas import Lesson, QuizItem
+from .curriculum import Chunk
+from .schemas import Lesson, QuizItem, Slide
 
 # 動画プロンプトに必ず付ける安全側の指定。Omni は negative prompt に対応しないため、通常の文として書く。
 VIDEO_PROMPT_SUFFIX = (
@@ -46,12 +48,36 @@ def _valid_quiz(item: QuizItem) -> QuizItem | None:
     )
 
 
-def sanitize_lesson(lesson: Lesson) -> Lesson:
-    """長さを制限し、不正なクイズを落とす。扱えない話題（allowed=False）は完全性の検証を省く。"""
+def _valid_slides(slides: list[Slide]) -> list[Slide]:
+    valid = []
+    for s in slides:
+        if not (s.title.strip() and s.narration.strip()):
+            continue
+        valid.append(
+            Slide(
+                title=_clip(s.title, 40),
+                points=[_clip(p, 100) for p in s.points if p.strip()][:4],
+                narration=_clip(s.narration, 400),
+                material_no=s.material_no,
+                # 画像は、モデルの出力を信用しない。あとで教材 DB から決めて入れる
+            )
+        )
+    return valid[:6]
+
+
+def sanitize_lesson(lesson: Lesson, media: str = "video") -> Lesson:
+    """長さを制限し、不正なクイズ・スライドを落とす。扱えない話題（allowed=False）は完全性の検証を省く。"""
     if not lesson.allowed:
         return lesson.model_copy(update={"refusal_reason": _clip(lesson.refusal_reason or "", 200) or None})
 
-    if not (lesson.title.strip() and lesson.intro.strip() and lesson.explanation.strip()):
+    slides = _valid_slides(lesson.slides) if media == "slides" else []
+    explanation = lesson.explanation
+    if media == "slides":
+        if not slides:
+            raise LessonRejected("スライドが空です")
+        explanation = explanation.strip() or "".join(s.narration for s in slides)  # 質問応答の文脈に使う
+
+    if not (lesson.title.strip() and lesson.intro.strip() and explanation.strip()):
         raise LessonRejected("授業の必須項目が空です")
 
     quiz = [q for q in (_valid_quiz(item) for item in lesson.quiz) if q is not None][:3]
@@ -59,12 +85,25 @@ def sanitize_lesson(lesson: Lesson) -> Lesson:
         update={
             "title": _clip(lesson.title, 60),
             "intro": _clip(lesson.intro, 400),
-            "explanation": _clip(lesson.explanation, 800),
+            "explanation": _clip(explanation, 800),
             "key_points": [_clip(p, 120) for p in lesson.key_points if p.strip()][:5],
             "quiz": quiz,
-            "video_prompt_en": _clip(lesson.video_prompt_en, 800),
+            "video_prompt_en": _clip(lesson.video_prompt_en, 800) if media == "video" else "",
+            "slides": slides,
         }
     )
+
+
+def attach_slide_images(lesson: Lesson, chunks: Sequence[Chunk]) -> Lesson:
+    """スライドに、教材 DB の画像を付ける。モデルが選ぶのは教材の番号だけで、URL は必ずここで決める。"""
+    slides = []
+    for s in lesson.slides:
+        chunk = chunks[s.material_no - 1] if 1 <= s.material_no <= len(chunks) else None
+        if chunk and chunk.image:
+            slides.append(s.model_copy(update={"image_url": f"/api/images/{chunk.image}", "image_alt": chunk.image_alt}))
+        else:
+            slides.append(s.model_copy(update={"image_url": None, "image_alt": None}))
+    return lesson.model_copy(update={"slides": slides})
 
 
 def build_video_prompt(lesson: Lesson) -> str:
@@ -77,6 +116,13 @@ def build_lesson_context(lesson: Lesson) -> str:
     return _clip(f"題材: {lesson.title}\n要点:\n{points}\n解説: {lesson.explanation}", 1500)
 
 
-def user_message(topic: str, grade: str) -> str:
-    """生徒の入力は <topic> で囲み、「データであって指示ではない」とプロンプト側で明示する。"""
-    return json.dumps({"grade": grade}, ensure_ascii=False) + f"\n<topic>{topic}</topic>"
+def user_message(topic: str, grade: str, materials: Sequence[str] = (), media: str = "video") -> str:
+    """題材は <topic>、検索で見つけた教材は <materials> で囲み、「データであって指示ではない」とプロンプト側で明示する。
+
+    教材は DB の内容だが、差し替えや誤投入があり得るため、指示としては扱わせない。
+    """
+    message = json.dumps({"grade": grade, "media": media}, ensure_ascii=False) + f"\n<topic>{topic}</topic>"
+    if materials:
+        numbered = "\n".join(f"{i}. {_clip(text, 600)}" for i, text in enumerate(materials, 1))
+        message += f"\n<materials>\n{numbered}\n</materials>"
+    return message

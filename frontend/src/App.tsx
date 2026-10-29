@@ -4,11 +4,11 @@ import { DialoguePanel, type ChatMessage } from './components/DialoguePanel'
 import { LessonNotes } from './components/LessonNotes'
 import { LessonStage } from './components/LessonStage'
 import { QuizDialog } from './components/QuizDialog'
-import { TopicForm } from './components/TopicForm'
+import { CurriculumPicker } from './components/CurriculumPicker'
 import { useAvatar } from './hooks/useAvatar'
 import { useLessonPolling } from './hooks/useLessonPolling'
 import { initialFlowState, step, type FlowEvent, type FlowState } from './lessonFlow'
-import type { Grade, LessonView } from './types'
+import type { LessonView, Slide } from './types'
 
 const errorText = (error: unknown) =>
   error instanceof ApiError ? error.message : '通信に失敗しました。もう一度お試しください。'
@@ -23,6 +23,7 @@ export default function App() {
   const [quizOpen, setQuizOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
   const [seenCount, setSeenCount] = useState(0) // 会話パネルを最後に見た時点のメッセージ数
+  const [slideIndex, setSlideIndex] = useState(-1) // 資料の授業で、いま出しているスライド（-1 は、はじめの画面）
   const [error, setError] = useState<string | null>(null)
 
   const flowRef = useRef<FlowState>(initialFlowState)
@@ -40,6 +41,25 @@ export default function App() {
     return avatar.say(text, setCaption).finally(() => setCaption(null))
   }, [])
 
+  // 資料（スライド）の授業: 先生が 1 枚ずつ説明し、説明に合わせて画面のスライドが切り替わる。
+  // 生徒が話しかけたり「話を止める」を押したりしたら、そこで説明をやめる（token で見分ける）。
+  const narrationToken = useRef(0)
+  const stopTalking = useCallback(() => {
+    narrationToken.current += 1
+    avatarRef.current?.interrupt()
+  }, [])
+  const narrateSlides = useCallback(
+    async (slides: Slide[]) => {
+      const token = ++narrationToken.current
+      for (let i = 0; i < slides.length; i++) {
+        if (narrationToken.current !== token) break
+        setSlideIndex(i)
+        await speak(slides[i].narration)
+      }
+    },
+    [speak],
+  )
+
   // 授業の進行: 状態機械に出来事を渡し、「話すべき文言」が返ったら先生に話させる。
   // 話し終えたら speechEnded を送り、次の段階（映像への切り替え・解説・質問タイム）へ進める。
   const send = useCallback(
@@ -47,9 +67,12 @@ export default function App() {
       const result = step(flowRef.current, event)
       flowRef.current = result.state
       setFlow(result.state)
-      if (result.say) void speak(result.say).then(() => send({ type: 'speechEnded' }))
+      if (!result.say) return
+      const slides = result.state.view?.lesson?.slides ?? []
+      const useSlides = result.explain && result.state.view?.media === 'slides' && slides.length > 0
+      void (useSlides ? narrateSlides(slides) : speak(result.say)).then(() => send({ type: 'speechEnded' }))
     },
-    [speak],
+    [speak, narrateSlides],
   )
 
   const askTeacher = useCallback(
@@ -60,7 +83,7 @@ export default function App() {
 
       chatBusyRef.current = true
       setChatBusy(true)
-      avatarRef.current?.interrupt() // 生徒が話しかけたら、先生は話を止めて聞く
+      stopTalking() // 生徒が話しかけたら、先生は話（スライドの説明も）を止めて聞く
       setMessages((m) => [...m, { role: 'student', text: message }])
       try {
         const { reply } = await api.chat(id, message)
@@ -72,7 +95,7 @@ export default function App() {
         setChatBusy(false)
       }
     },
-    [speak],
+    [speak, stopTalking],
   )
 
   const avatar = useAvatar(askTeacher)
@@ -90,9 +113,10 @@ export default function App() {
 
   const resetLesson = () => {
     poll.stop()
-    avatar.interrupt()
+    stopTalking()
     lessonId.current = null
     setView(null)
+    setSlideIndex(-1)
     setMessages([])
     setCaption(null)
     setQuizOpen(false)
@@ -108,14 +132,14 @@ export default function App() {
   }
   const unread = chatOpen ? 0 : Math.max(0, messages.length - seenCount)
 
-  const startLesson = async (topic: string, grade: Grade) => {
+  const startLesson = async (unitId: string) => {
     setError(null)
     resetLesson()
     send({ type: 'start' })
     setSubmitting(true)
     void avatar.connect() // 未接続ならここで接続する（授業の設計と並行して進める）
     try {
-      const created = await api.createLesson(topic, grade)
+      const created = await api.createLesson(unitId)
       lessonId.current = created.id
       setView(created)
       poll.start(created.id)
@@ -128,7 +152,7 @@ export default function App() {
   }
 
   const openQuiz = () => {
-    avatar.interrupt() // 話している途中なら止める
+    stopTalking() // 話している途中なら止める
     setQuizOpen(true)
     send({ type: 'openQuiz' })
   }
@@ -146,7 +170,7 @@ export default function App() {
   const home = flow.phase === 'idle'
 
   return (
-    <main className={'app' + (home ? ' app--home' : '')}>
+    <main className={'app' + (home ? ' app--home' : ' app--lesson')}>
       {error && (
         <p role="alert" className="notice notice--error">
           {error}
@@ -157,9 +181,9 @@ export default function App() {
         <>
           <header className="home__header">
             <h1>AI 先生</h1>
-            <p className="muted">テーマを選ぶと、アバターの先生が授業をして、実験や歴史の場面を映像で見せてくれます。</p>
+            <p className="muted">教科と単元を選ぶと、アバターの先生が授業をして、実験や歴史の場面を映像で見せてくれます。</p>
           </header>
-          <TopicForm busy={submitting} onSubmit={startLesson} />
+          <CurriculumPicker busy={submitting} onSubmit={startLesson} />
           <details className="access">
             <summary>デモ用アクセスコード（設定されている場合のみ）</summary>
             <p className="muted">
@@ -176,56 +200,56 @@ export default function App() {
         </>
       ) : (
         <>
-          <section className="card lesson-header">
-            <div>
-              <span className="muted">今日のテーマ</span>
-              <h2>{lesson?.title ?? view?.topic ?? '…'}</h2>
-            </div>
-            <div className="lesson-header__actions">
-              <button
-                type="button"
-                aria-expanded={chatOpen}
-                aria-controls="dialogue-panel"
-                onClick={toggleChat}
-              >
-                {chatOpen ? '会話を閉じる' : '会話を開く'}
-                {unread > 0 && (
-                  <span className="count" aria-label={`未読 ${unread} 件`}>
-                    {unread}
-                  </span>
-                )}
-              </button>
-              <button type="button" onClick={resetLesson}>
-                別のテーマにする
-              </button>
-            </div>
-          </section>
+          {/* 授業の画面は、動画が全面。会話は右下のボタンから、右のパネルに出す */}
+          <LessonStage
+            avatar={avatar}
+            phase={flow.phase}
+            videoSrc={view ? api.videoSrc(view) : null}
+            videoPreparing={videoPreparing}
+            caption={caption}
+            canQuiz={canQuiz}
+            heading={{
+              label: view?.subject ? `${view.subject}・${view.grade}` : '今日の授業',
+              title: lesson?.title ?? view?.topic ?? '…',
+            }}
+            media={view?.media ?? 'video'}
+            slides={lesson?.slides ?? []}
+            slideIndex={slideIndex}
+            onSlideIndex={setSlideIndex}
+            onVideoEnded={() => send({ type: 'videoEnded' })}
+            onOpenQuiz={openQuiz}
+            onStop={stopTalking}
+            onExit={resetLesson}
+          />
 
-          <div className={'layout' + (chatOpen ? ' layout--with-chat' : '')}>
-            <div className="layout__main">
-              <LessonStage
-                avatar={avatar}
-                phase={flow.phase}
-                videoSrc={view ? api.videoSrc(view) : null}
-                videoPreparing={videoPreparing}
-                caption={caption}
-                canQuiz={canQuiz}
-                onVideoEnded={() => send({ type: 'videoEnded' })}
-                onOpenQuiz={openQuiz}
-              />
-              <LessonNotes view={view} phase={flow.phase} />
+          {!chatOpen && (
+            <button type="button" className="chat-fab" aria-controls="dialogue-panel" aria-expanded={false} onClick={toggleChat}>
+              会話を見る
+              {unread > 0 && (
+                <span className="count" aria-label={`未読 ${unread} 件`}>
+                  {unread}
+                </span>
+              )}
+            </button>
+          )}
+
+          {/* 閉じていても外さず hidden にする（入力途中の文字を失わないため） */}
+          <aside id="dialogue-panel" className="drawer" aria-label="先生との会話" hidden={!chatOpen}>
+            <div className="drawer__bar">
+              <h2>先生との会話</h2>
+              <button type="button" onClick={toggleChat}>
+                閉じる
+              </button>
             </div>
-            {/* 閉じていても外さず hidden にする（入力途中の文字を失わないため） */}
-            <div id="dialogue-panel" hidden={!chatOpen}>
-              <DialoguePanel
-                messages={messages}
-                busy={chatBusy}
-                enabled={!!lesson}
-                voiceActive={avatar.mode === 'heygen'}
-                onSend={(text) => void askTeacher(text)}
-              />
-            </div>
-          </div>
+            <DialoguePanel
+              messages={messages}
+              busy={chatBusy}
+              enabled={!!lesson}
+              voiceActive={avatar.mode === 'heygen'}
+              onSend={(text) => void askTeacher(text)}
+            />
+            <LessonNotes view={view} phase={flow.phase} />
+          </aside>
 
           <QuizDialog
             open={quizOpen}

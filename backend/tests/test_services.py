@@ -1,4 +1,4 @@
-"""動画生成・キャッシュ・HeyGen 連携。外部への通信はすべて偽物に差し替える。"""
+﻿"""動画生成・キャッシュ・HeyGen 連携。外部への通信はすべて偽物に差し替える。"""
 
 import asyncio
 import base64
@@ -97,11 +97,18 @@ class FakeGenerator:
         return VIDEO_BYTES
 
 
+class FakeEmbedder:
+    """文字の出現数をそのままベクトルにする偽物。決まった結果が返り、ネットワークも使わない。"""
+
+    async def embed(self, texts):
+        return [[float(t.count(ch)) for ch in "あいうえおかきくけこ"] for t in texts]
+
+
 class UniquePromptPlanner(MockLessonPlanner):
     """題材ごとに動画プロンプトが変わる（= キャッシュにヒットしない）プランナー。"""
 
-    async def plan(self, *, lesson_id, topic, grade):
-        lesson, sources = await super().plan(lesson_id=lesson_id, topic=topic, grade=grade)
+    async def plan(self, *, lesson_id, topic, grade, materials=(), media="video"):
+        lesson, sources = await super().plan(lesson_id=lesson_id, topic=topic, grade=grade, materials=materials, media=media)
         return lesson.model_copy(update={"video_prompt_en": f"A scene about {topic}."}), sources
 
 
@@ -114,6 +121,7 @@ def real_mode_client(tmp_path, monkeypatch, generator, planner=None, **settings_
         responder=MockChatResponder(),
         video_generator=generator,
         cache=VideoCache(tmp_path / "videos"),
+        embedder=FakeEmbedder(),  # 本物の埋め込み API（ネットワーク）を呼ばない
     )
     return TestClient(app)
 
@@ -121,14 +129,14 @@ def real_mode_client(tmp_path, monkeypatch, generator, planner=None, **settings_
 def test_video_is_generated_cached_and_served(tmp_path, monkeypatch):
     generator = FakeGenerator()
     with real_mode_client(tmp_path, monkeypatch, generator) as c:
-        first = wait_for_lesson(c, c.post("/api/lessons", json={"topic": "炎色反応"}).json()["id"])
+        first = wait_for_lesson(c, c.post("/api/lessons", json={"unit_id": "sci-flame-reaction"}).json()["id"])
         assert first["video_status"] == "ready" and first["video_url"]
 
         served = c.get(first["video_url"])
         assert served.status_code == 200 and served.content == VIDEO_BYTES
         assert served.headers["content-type"] == "video/mp4"
 
-        second = wait_for_lesson(c, c.post("/api/lessons", json={"topic": "炎色反応"}).json()["id"])
+        second = wait_for_lesson(c, c.post("/api/lessons", json={"unit_id": "sci-flame-reaction"}).json()["id"])
         assert second["video_status"] == "ready"
     assert generator.calls == 1  # 2 回目はキャッシュで、再生成（= 課金）されない
 
@@ -136,8 +144,8 @@ def test_video_is_generated_cached_and_served(tmp_path, monkeypatch):
 def test_daily_video_budget_degrades_gracefully(tmp_path, monkeypatch):
     generator = FakeGenerator()
     with real_mode_client(tmp_path, monkeypatch, generator, UniquePromptPlanner(), max_videos_per_day=1) as c:
-        first = wait_for_lesson(c, c.post("/api/lessons", json={"topic": "炎色反応"}).json()["id"])
-        second = wait_for_lesson(c, c.post("/api/lessons", json={"topic": "光合成"}).json()["id"])
+        first = wait_for_lesson(c, c.post("/api/lessons", json={"unit_id": "sci-flame-reaction"}).json()["id"])
+        second = wait_for_lesson(c, c.post("/api/lessons", json={"unit_id": "sci-photosynthesis"}).json()["id"])
 
     assert first["video_status"] == "ready"
     assert second["status"] == "ready" and second["video_status"] == "skipped"  # 授業そのものは続けられる
@@ -147,7 +155,7 @@ def test_daily_video_budget_degrades_gracefully(tmp_path, monkeypatch):
 
 def test_video_failure_does_not_fail_the_lesson(tmp_path, monkeypatch):
     with real_mode_client(tmp_path, monkeypatch, FakeGenerator(fail=True)) as c:
-        body = wait_for_lesson(c, c.post("/api/lessons", json={"topic": "炎色反応"}).json()["id"])
+        body = wait_for_lesson(c, c.post("/api/lessons", json={"unit_id": "sci-flame-reaction"}).json()["id"])
     assert body["status"] == "ready" and body["video_status"] == "failed"
     assert body["lesson"] is not None
 
