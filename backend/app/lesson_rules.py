@@ -144,11 +144,11 @@ def user_message(
     「データであって指示ではない」とプロンプト側で明示する。
 
     教材やシナリオは、差し替えや細工（PDF に仕込まれた指示など）があり得るため、指示としては扱わせない。
-    PDF・画像のシナリオは、この文章には入らず、別の添付（Part）として渡る。
+    PDF のシナリオは、この文章には入らず、別の添付（Part）として渡る。
     """
     header: dict[str, str] = {"grade": grade, "media": media}
     if scenario is not None:
-        header["scenario"] = {"pdf": "添付の PDF", "image": "添付の画像"}.get(scenario.kind, "<scenario> のテキスト")
+        header["scenario"] = "添付の PDF" if scenario.kind == "pdf" else "<scenario> のテキスト"
     if purpose != "lesson":
         header["purpose"] = purpose  # weakness / practice: シナリオや教材は「授業の台本」ではなく、学習者の答案・間違えた問題
     if minutes is not None:

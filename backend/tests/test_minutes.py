@@ -26,7 +26,7 @@ def _post(client, minutes=None, text=TEN_SCENES):
     data = {"media": "slides"}
     if minutes is not None:
         data["minutes"] = str(minutes)
-    return client.post("/api/original-lessons", files={"file": ("plan.txt", text.encode(), "text/plain")}, data=data)
+    return client.post("/api/original-lessons", files={"file": ("plan.md", text.encode(), "text/plain")}, data=data)
 
 
 @pytest.mark.parametrize("minutes,expected", [(None, 6), (5, 3), (15, 3), (30, 6), (45, 9), (60, 12)])

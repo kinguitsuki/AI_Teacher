@@ -9,6 +9,7 @@ import { DialoguePanel, type ChatMessage } from './components/DialoguePanel'
 import { LessonNotes } from './components/LessonNotes'
 import { LessonStage } from './components/LessonStage'
 import { QuizDialog } from './components/QuizDialog'
+import { BrandMark } from './components/BrandMark'
 import { CurriculumPicker } from './components/CurriculumPicker'
 import { useAvatar } from './hooks/useAvatar'
 import { useLessonPolling } from './hooks/useLessonPolling'
@@ -212,8 +213,17 @@ export default function App() {
             設定
           </button>
           <header className="home__header">
+            <span className="home__logo">
+              <BrandMark />
+            </span>
             <h1>AI 先生</h1>
             <p className="muted">教科と単元を選ぶと、アバターの先生が授業をして、実験や歴史の場面を映像で見せてくれます。</p>
+            <ul className="home__chips" aria-label="できること">
+              <li>映像で学ぶ</li>
+              <li>資料で学ぶ</li>
+              <li>声で質問</li>
+              <li>弱点を補強</li>
+            </ul>
           </header>
           <CurriculumPicker busy={submitting} onSubmit={startLesson} />
           <details className="access">

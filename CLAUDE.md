@@ -39,9 +39,10 @@ Google AI Challenge（締切 2026-11-30）応募作。HeyGen のアバター先�
 - **動画にするかは単元の `media`（DB）が決める。** `video` だけ Omni を呼ぶ。`slides` は動画を作らず、スライド（`Lesson.slides`）を先生が 1 枚ずつ説明する。
   スライドの画像はモデルに URL を作らせない（`material_no` から `attach_slide_images` が DB の画像を付ける）。画像は `/api/images/{name}` で配信（ファイル名を厳格に制限）。
   進行は `lessonFlow` の `explain` フラグで、App がスライド送り（`narrateSlides`）に切り替える。生徒が話しかけたら `stopTalking` で説明を止める。
-- **オリジナルの授業**（`POST /api/original-lessons`・`backend/app/scenario.py`）: 授業シナリオ（PDF/.txt/.md）から授業を作る。
+- **オリジナルの授業**（`POST /api/original-lessons`・`backend/app/scenario.py`）: 授業シナリオ（**PDF と .md だけ**。拡張子と中身が食い違えば 415。画像・.txt は受け付けない）から授業を作る。
   **PDF はサーバーで解析しない**（pypdf 等は DoS 系の脆弱性が頻発。`docs/security-baseline.md` §7）。Gemini に添付して読ませる。ファイルは保存せず、
   作り終えたらメモリ・ADK セッション（`forget=True`）から捨てる。大きさは `UploadLimitMiddleware` が受け取りの途中で打ち切る（nginx は 6MB）。
+- 見た目は 2 層: 構造（並び・大きさ）は `frontend/src/styles.css`、色・影・角丸・動きは `frontend/src/theme.css`（あとに読み込み、上書きする）。配色（青 `#2f6bff` → 紫 `#8b6bff` のグラデーション、明るい背景、暗い授業の画面）は変えない。動きは `prefers-reduced-motion` で止める。ライト・ダーク両方を確認する。
 - 授業の目的 `purpose`（`lesson`/`weakness`/`practice`。`lesson_rules.PURPOSES`・`QUIZ_LIMIT`）: 答案・間違えた問題を `<scenario>`/添付/`<materials>` として渡し、弱点分析 → 補強授業 / 対策テスト。氏名等は書き写さない指示と、画面の注意書きがある。個人情報を保存しない。
 - オリジナルの授業の長さ（`minutes`: 5〜60 の 5 分刻み）: スライドの上限は `lesson_rules.slide_limit`（5 分に 1 枚、3〜12 枚。指定なしは 6 枚）。フロントの `scenarioFile.ts`（`MINUTES`・`slideCountFor`）と値をそろえる。
 - **MCP 連携**（`POST /api/mcp/search`・`/api/mcp-lessons`・`backend/app/mcp_sources.py`）: 外部の学習サービスの教材を検索して授業にする。

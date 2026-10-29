@@ -93,7 +93,7 @@ class AdkLessonPlanner:
         minutes: int | None = None,
         purpose: str = "lesson",
     ) -> tuple[Lesson, list[Source]]:
-        # PDF・画像のシナリオは、解析せずに Gemini へそのまま添付する。授業設計のセッションは、終わったら消す
+        # PDF のシナリオは、解析せずに Gemini へそのまま添付する。授業設計のセッションは、終わったら消す
         # （教員の資料を、メモリに残さない）
         attachments = [(scenario.data, scenario.mime)] if scenario and scenario.data and scenario.mime else []
         try:

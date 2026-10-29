@@ -19,6 +19,8 @@ SCENARIO_TEXT = """分数のたし算の授業
 六分の三と六分の二をたして、六分の五です。分数を通分すれば、たし算ができます。
 """
 
+EXE_BYTES = bytes.fromhex("4d5a900003000000")
+PNG_BYTES = bytes.fromhex("89504e470d0a1a0a") + bytes(30)
 FAKE_PDF = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
 
 
@@ -30,30 +32,43 @@ def test_text_scenario_is_decoded_and_normalized():
     assert "\r" not in scenario.text and "\n\n\n" not in scenario.text
 
 
-def test_shift_jis_text_is_accepted():
-    scenario = parse_upload("通分の授業です。".encode("cp932"), "a.txt")
+def test_shift_jis_markdown_is_accepted():
+    scenario = parse_upload("通分の授業です。".encode("cp932"), "a.md")
     assert scenario.text == "通分の授業です。"
 
 
-def test_type_is_decided_by_content_not_by_filename():
-    assert parse_upload(FAKE_PDF, "evil.txt").kind == "pdf"  # 中身が PDF なら PDF
-    with pytest.raises(ScenarioError) as exc:
-        parse_upload(b"MZ\x90\x00\x03\x00\x00\x00", "image.pdf")  # 名前が .pdf でも、中身が PDF・画像でなければ受け付けない
-    assert exc.value.status == 415
+def test_only_pdf_and_markdown_are_accepted():
+    assert parse_upload(FAKE_PDF, "a.pdf").kind == "pdf" and parse_upload(FAKE_PDF, "A.PDF").kind == "pdf"
+    for name in ("a.txt", "a.png", "a.jpg", "a.webp", "a.docx", "a.exe", "a", None):
+        with pytest.raises(ScenarioError) as exc:
+            parse_upload(SCENARIO_TEXT.encode(), name)
+        assert exc.value.status == 415, name
+
+
+def test_name_and_content_must_agree():
+    with pytest.raises(ScenarioError) as e1:
+        parse_upload(FAKE_PDF, "evil.md")  # 名前は .md でも、中身が PDF
+    assert e1.value.status == 415
+    with pytest.raises(ScenarioError) as e2:
+        parse_upload(EXE_BYTES, "image.pdf")  # 名前は .pdf でも、中身が PDF ではない
+    assert e2.value.status == 415
+    with pytest.raises(ScenarioError) as e3:
+        parse_upload(PNG_BYTES, "scan.md")  # 画像は、名前を偽っても受け付けない
+    assert e3.value.status == 415
 
 
 def test_empty_oversize_and_binary_are_rejected():
     with pytest.raises(ScenarioError) as e1:
-        parse_upload(b"  \n ", "a.txt")
+        parse_upload(b"  \n ", "a.md")
     assert e1.value.status == 422
     with pytest.raises(ScenarioError) as e2:
         parse_upload(FAKE_PDF + b"x" * MAX_UPLOAD_BYTES, "big.pdf")
     assert e2.value.status == 413
     with pytest.raises(ScenarioError) as e3:
-        parse_upload(("あ" * (MAX_TEXT_CHARS + 1)).encode(), "long.txt")
+        parse_upload(("あ" * (MAX_TEXT_CHARS + 1)).encode(), "long.md")
     assert e3.value.status == 413
     with pytest.raises(ScenarioError) as e4:
-        parse_upload(b"abc\x00def", "x.txt")
+        parse_upload(b"abc\x00def", "x.md")
     assert e4.value.status == 415
 
 
@@ -65,12 +80,12 @@ def test_scenario_name_is_sanitized():
 
 
 # ---------- API ----------
-def upload(client, content: bytes, name="scenario.txt", **form):
+def upload(client, content: bytes, name="scenario.md", **form):
     return client.post("/api/original-lessons", files={"file": (name, content, "application/octet-stream")}, data=form)
 
 
 def test_text_scenario_makes_a_slides_lesson_that_follows_the_scenario(client):
-    created = upload(client, SCENARIO_TEXT.encode(), "分数.txt")
+    created = upload(client, SCENARIO_TEXT.encode(), "分数.md")
     assert created.status_code == 202
     body = wait_for_lesson(client, created.json()["id"])
 
@@ -94,28 +109,19 @@ def test_pdf_scenario_is_accepted_in_mock_mode_but_reported_as_unread(client):
     assert "PDFを受け取りました" in body["lesson"]["slides"][0]["title"]
 
 
-FAKE_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00" * 20
-FAKE_JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 20
-FAKE_WEBP = b"RIFF\x24\x00\x00\x00WEBPVP8 " + b"\x00" * 20
-
-
-def test_images_are_recognized_by_their_first_bytes_and_kept_unparsed():
-    for data, mime in [(FAKE_PNG, "image/png"), (FAKE_JPEG, "image/jpeg"), (FAKE_WEBP, "image/webp")]:
-        scenario = parse_upload(data, "指導案.png")
-        assert (scenario.kind, scenario.mime, scenario.data) == ("image", mime, data) and scenario.text is None
-    assert parse_upload(FAKE_PDF, "a.pdf").kind == "pdf"
-    # RIFF でも WebP でなければ（WAV など）受け付けない
-    with pytest.raises(ScenarioError):
-        parse_upload(b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 20, "a.webp")
-
-
-def test_image_scenario_is_accepted_in_mock_mode_but_reported_as_unread(client):
-    body = wait_for_lesson(client, upload(client, FAKE_PNG, "指導案.png").json()["id"])
+def test_pdf_scenario_is_accepted_in_mock_mode_but_reported_as_unread(client):
+    body = wait_for_lesson(client, upload(client, FAKE_PDF, "指導案.pdf").json()["id"])
     assert body["status"] == "ready"
-    assert "画像を受け取りました" in body["lesson"]["slides"][0]["title"]
+    assert "PDFを受け取りました" in body["lesson"]["slides"][0]["title"]
 
 
-def test_image_is_attached_to_gemini_with_its_mime_type():
+def test_image_upload_is_rejected_by_the_api(client):
+    png = PNG_BYTES
+    assert upload(client, png, "指導案.png").status_code == 415
+    assert upload(client, SCENARIO_TEXT.encode(), "a.txt").status_code == 415
+
+
+def test_pdf_is_attached_to_gemini_with_its_mime_type():
     from test_agents import RESEARCH_MEMO, ScriptedLlm, _lesson_json
 
     from app.agents.teacher import AdkLessonPlanner
@@ -123,13 +129,13 @@ def test_image_is_attached_to_gemini_with_its_mime_type():
     llm = ScriptedLlm(replies=[RESEARCH_MEMO, _lesson_json()])
     asyncio.run(
         AdkLessonPlanner(llm).plan(
-            lesson_id="8" * 32, topic="指導案", grade="指定なし", scenario=Scenario(name="指導案", data=FAKE_PNG, mime="image/png")
+            lesson_id="8" * 32, topic="指導案", grade="指定なし", scenario=Scenario(name="指導案", data=FAKE_PDF, mime="application/pdf")
         )
     )
     parts = llm.requests[0].contents[0].parts
-    (image,) = [p for p in parts if p.inline_data is not None]
-    assert image.inline_data.mime_type == "image/png" and image.inline_data.data == FAKE_PNG
-    assert "添付の画像" in str(parts[0].text)
+    (pdf,) = [p for p in parts if p.inline_data is not None]
+    assert pdf.inline_data.mime_type == "application/pdf" and pdf.inline_data.data == FAKE_PDF
+    assert "添付の PDF" in str(parts[0].text)
 
 
 def test_upload_validation_errors(client):
@@ -154,7 +160,7 @@ def test_oversize_chunked_upload_without_content_length_is_cut_off():
     with TestClient(create_app(make_settings())) as c:
         boundary = "xxBOUNDARYxx"
         body = (
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\n".encode()
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.md\"\r\n\r\n".encode()
             + b"a" * (MAX_UPLOAD_BYTES + 200_000)
             + f"\r\n--{boundary}--\r\n".encode()
         )
@@ -180,7 +186,7 @@ def test_access_code_and_rate_limit_apply_to_uploads():
         assert (
             c.post(
                 "/api/original-lessons",
-                files={"file": ("a.txt", SCENARIO_TEXT.encode())},
+                files={"file": ("a.md", SCENARIO_TEXT.encode())},
                 headers={"X-Demo-Code": "s3cret"},
             ).status_code
             == 202

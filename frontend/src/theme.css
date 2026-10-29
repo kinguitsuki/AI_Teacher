@@ -1,0 +1,1043 @@
+/* =========================================================
+   見た目の層（styles.css のあとに読み込む）
+   - 色の調子（青 #2f6bff と、紫へのグラデーション、明るい背景、暗い授業の画面）は、そのまま。
+   - 足したもの: 立体感（影・すりガラス）、角丸、動き（ホバー・出現）、文字のメリハリ、選択状態の分かりやすさ。
+   - 構造（並び・大きさ・配置）は styles.css が決める。ここは、色・影・角丸・動きだけを上書きする。
+   - 動きは prefers-reduced-motion のときに止める（最後のブロック）。
+   ========================================================= */
+
+:root {
+  --accent-2: #8b6bff;
+  --grad: linear-gradient(135deg, var(--accent), var(--accent-2));
+  --grad-soft: linear-gradient(135deg, rgba(47, 107, 255, 0.1), rgba(139, 107, 255, 0.12));
+  --shadow-sm: 0 1px 2px rgba(20, 30, 60, 0.06), 0 2px 8px rgba(20, 30, 60, 0.06);
+  --shadow-md: 0 4px 12px rgba(20, 30, 60, 0.06), 0 14px 36px rgba(20, 30, 60, 0.1);
+  --shadow-glow: 0 6px 20px rgba(47, 107, 255, 0.35);
+  --ring: 0 0 0 4px rgba(47, 107, 255, 0.2);
+  --glass: rgba(255, 255, 255, 0.74);
+  --glass-border: rgba(255, 255, 255, 0.7);
+  --radius: 22px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  letter-spacing: 0.01em;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent-2: #a58bff;
+    --grad-soft: linear-gradient(135deg, rgba(107, 149, 255, 0.16), rgba(165, 139, 255, 0.16));
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.35), 0 14px 36px rgba(0, 0, 0, 0.45);
+    --shadow-glow: 0 6px 22px rgba(107, 149, 255, 0.35);
+    --ring: 0 0 0 4px rgba(107, 149, 255, 0.28);
+    --glass: rgba(26, 31, 43, 0.72);
+    --glass-border: rgba(255, 255, 255, 0.08);
+  }
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  background:
+    radial-gradient(900px 520px at 8% -8%, rgba(47, 107, 255, 0.14), transparent 60%),
+    radial-gradient(820px 500px at 100% 0%, rgba(139, 107, 255, 0.13), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+h1,
+h2,
+h3 {
+  font-feature-settings: 'palt'; /* 日本語の見出しの字間を、詰め気味に整える */
+  letter-spacing: 0.02em;
+}
+
+/* ---------- 部品: ボタン・入力・お知らせ ---------- */
+button,
+input,
+select {
+  border-radius: 12px;
+  transition:
+    transform 0.16s var(--ease),
+    box-shadow 0.2s var(--ease),
+    background-color 0.2s,
+    border-color 0.2s,
+    opacity 0.2s;
+}
+button {
+  font-weight: 600;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-sm);
+}
+button:active:not(:disabled) {
+  transform: translateY(1px) scale(0.99);
+}
+button.primary {
+  background: var(--grad);
+  border-color: transparent;
+  box-shadow: var(--shadow-glow);
+}
+button.primary:hover:not(:disabled) {
+  border-color: transparent;
+  filter: brightness(1.06);
+  box-shadow: 0 8px 26px rgba(47, 107, 255, 0.45);
+}
+button.primary:disabled {
+  box-shadow: none;
+}
+input:focus-visible,
+select:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--ring);
+}
+.notice {
+  border-radius: 14px;
+  border-left: 4px solid #f0b429;
+}
+.notice--error {
+  border-left-color: var(--ng);
+}
+.card {
+  box-shadow: var(--shadow-md);
+}
+
+/* ---------- ① 選択画面 ---------- */
+.app--home {
+  max-width: 900px;
+  gap: 22px;
+}
+.home__header {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+.home__logo {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: var(--grad);
+  color: #fff;
+  box-shadow: var(--shadow-glow);
+}
+.home__logo svg {
+  width: 36px;
+  height: 36px;
+}
+.home__header h1 {
+  font-size: clamp(2rem, 5vw, 2.6rem);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: var(--grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.home__header .muted {
+  max-width: 46ch;
+  margin: 0;
+}
+.home__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.home__chips li {
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--grad-soft);
+  border: 1px solid rgba(47, 107, 255, 0.18);
+}
+.home__settings {
+  border-radius: 999px;
+  padding: 8px 18px;
+  background: var(--glass);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.picker {
+  gap: 20px;
+  padding: 26px;
+  border-radius: 28px;
+  background: var(--glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--glass-border);
+  animation: rise 0.4s var(--ease);
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.picker h2 {
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+.picker__title .tile__icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--grad);
+  color: #fff;
+}
+.picker__bar > button {
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 教科のタイル */
+.tile {
+  position: relative;
+  overflow: hidden;
+  gap: 10px;
+  padding: 24px 12px 20px;
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.tile::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--grad-soft);
+  opacity: 0;
+  transition: opacity 0.25s var(--ease);
+}
+.tile > * {
+  position: relative;
+}
+.tile:hover:not(:disabled) {
+  transform: translateY(-5px);
+  border-color: rgba(47, 107, 255, 0.45);
+  box-shadow: var(--shadow-md);
+}
+.tile:hover:not(:disabled)::before {
+  opacity: 1;
+}
+.tile__icon {
+  width: 68px;
+  height: 68px;
+  border-radius: 22px;
+  transition:
+    transform 0.3s var(--ease),
+    background 0.25s,
+    color 0.25s;
+}
+.tile:hover:not(:disabled) .tile__icon {
+  background: var(--grad);
+  color: #fff;
+  transform: scale(1.08) rotate(-4deg);
+}
+.tile__name {
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+.tile__count {
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.tile--original .tile__icon {
+  background: var(--grad);
+  color: #fff;
+  box-shadow: var(--shadow-glow);
+}
+
+/* 学年のタブ（切り替えスイッチ風） */
+.picker__tabs {
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
+  gap: 2px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.tab {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 6px 16px;
+}
+.tab:hover:not(:disabled):not(.tab--on) {
+  background: var(--grad-soft);
+  box-shadow: none;
+}
+.tab--on {
+  background: var(--grad);
+  box-shadow: var(--shadow-glow);
+}
+
+/* 単元・連携先・教材のカード */
+.unit {
+  position: relative;
+  padding: 16px 18px;
+  border-radius: 20px;
+  box-shadow: var(--shadow-sm);
+}
+.unit:hover:not(:disabled) {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+}
+.unit--on {
+  border-color: transparent;
+  background: var(--grad-soft);
+  box-shadow:
+    0 0 0 2px var(--accent),
+    var(--shadow-md);
+}
+.unit--on::after {
+  content: '✓';
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--grad);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+.unit--on .unit__title {
+  padding-right: 24px;
+}
+.unit__grade {
+  background: var(--surface);
+}
+
+/* 選択肢のカード（授業の進め方・目的） */
+.media-choice legend {
+  font-weight: 800;
+}
+.media-choice label {
+  border-radius: 18px;
+  padding: 12px 14px;
+  transition:
+    border-color 0.2s,
+    background 0.2s,
+    box-shadow 0.2s,
+    transform 0.16s var(--ease);
+}
+.media-choice label:hover {
+  border-color: rgba(47, 107, 255, 0.5);
+  transform: translateY(-1px);
+}
+.media-choice label:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--grad-soft);
+  box-shadow: var(--ring);
+}
+.media-choice input {
+  accent-color: var(--accent);
+  width: 18px;
+  height: 18px;
+}
+
+/* ファイルを置く枠 */
+.dropzone {
+  border-radius: 24px;
+  padding: 30px 16px;
+  transition:
+    border-color 0.2s,
+    background 0.2s,
+    transform 0.2s var(--ease);
+}
+.dropzone:hover {
+  border-color: var(--accent);
+  background: var(--grad-soft);
+}
+.dropzone label::before {
+  content: '＋';
+  justify-self: center;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 4px;
+  border-radius: 16px;
+  background: var(--grad);
+  color: #fff;
+  font-size: 1.6rem;
+  line-height: 1;
+  box-shadow: var(--shadow-glow);
+}
+.dropzone--filled label::before {
+  content: '✓';
+  font-size: 1.3rem;
+}
+
+/* スライダー */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--grad);
+  border: 3px solid #fff;
+  box-shadow: var(--shadow-glow);
+  cursor: pointer;
+}
+input[type='range']::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 3px solid #fff;
+  box-shadow: var(--shadow-glow);
+  cursor: pointer;
+}
+input[type='range']:focus-visible {
+  box-shadow: var(--ring);
+}
+.length strong {
+  color: var(--accent);
+  font-size: 1.15rem;
+}
+
+.mcp-search__row input {
+  padding: 12px 16px;
+  border-radius: 14px;
+}
+.mcp-search__row button {
+  border-radius: 14px;
+  padding: 0 22px;
+}
+
+.picker__actions {
+  bottom: 16px;
+}
+.picker__actions button.primary {
+  padding: 14px 28px;
+  border-radius: 999px;
+  font-size: 1.05rem;
+}
+.access summary {
+  padding: 4px 0;
+}
+
+/* ---------- ② 授業の画面 ---------- */
+.stage {
+  background:
+    radial-gradient(1000px 600px at 85% -5%, rgba(107, 149, 255, 0.2), transparent 60%),
+    radial-gradient(800px 520px at -5% 105%, rgba(155, 123, 255, 0.16), transparent 60%),
+    var(--stage-bg);
+}
+.stage__top h1 {
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+.stage__subject {
+  display: inline-block;
+  padding: 1px 12px;
+  margin-bottom: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 0.78rem;
+  opacity: 1;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  background: var(--grad);
+  font-weight: 700;
+}
+.badge::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+  animation: blink 1.2s ease-in-out infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.badge--video {
+  backdrop-filter: blur(6px);
+}
+.badge--video::before {
+  animation: none;
+}
+
+.stage button:not(.primary) {
+  border-radius: 999px;
+  padding: 8px 18px;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.stage button:hover:not(:disabled):not(.primary) {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.5);
+}
+.stage button.primary {
+  border-radius: 999px;
+  padding: 8px 22px;
+}
+.stage__caption {
+  padding: 12px 18px;
+  border-radius: 18px 18px 18px 4px;
+  background: rgba(16, 22, 42, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  font-size: 1.1rem;
+  line-height: 1.7;
+}
+.stage__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stage__status::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px rgba(107, 149, 255, 0.25);
+}
+.stage .notice {
+  border-radius: 12px;
+}
+
+/* 先生のイラスト（HeyGen が使えないとき） */
+.teacher {
+  align-content: center;
+  gap: 10px;
+  background:
+    radial-gradient(circle at 28% 22%, rgba(255, 255, 255, 0.35), transparent 45%),
+    linear-gradient(135deg, #6b95ff, #9b7bff);
+  box-shadow:
+    0 0 0 6px rgba(107, 149, 255, 0.18),
+    0 20px 60px rgba(107, 149, 255, 0.35);
+}
+.teacher__icon {
+  width: 38%;
+  height: auto;
+  opacity: 0.95;
+}
+.stage--slides .teacher {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.25),
+    0 20px 60px rgba(107, 149, 255, 0.3);
+}
+.stage--slides .teacher__icon {
+  width: 34%;
+  max-width: 120px;
+}
+
+/* スライド */
+.board {
+  position: relative;
+  padding: 28px 40px 22px;
+  border-radius: 28px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4);
+}
+.board::before {
+  content: '';
+  flex: none;
+  height: 6px;
+  margin: -28px -40px 6px;
+  background: var(--grad);
+}
+.board h2 {
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+}
+.board__kicker {
+  display: inline-block;
+  width: fit-content;
+  padding: 2px 14px;
+  border-radius: 999px;
+  background: var(--grad-soft);
+  font-size: 0.9rem;
+}
+.board ul {
+  list-style: none;
+  padding-left: 0;
+}
+.board li {
+  position: relative;
+  padding-left: 1.7em;
+  line-height: 1.55;
+}
+.board li::before {
+  content: '';
+  position: absolute;
+  left: 0.1em;
+  top: 0.55em;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  background: var(--grad);
+}
+.board img {
+  border-radius: 18px;
+  box-shadow: var(--shadow-md);
+  background: #fff;
+}
+.board__progress {
+  flex: none;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.board__progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--grad);
+  transition: width 0.5s var(--ease);
+}
+.board .board__nav button {
+  border-radius: 999px;
+  padding: 8px 20px;
+}
+.board__count {
+  min-width: 4.5em;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.board__slide {
+  animation-duration: 0.45s;
+  animation-timing-function: var(--ease);
+}
+
+/* 右下の質問バー */
+.askbar__form {
+  border: 1px solid var(--glass-border);
+  background: var(--glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+}
+.askbar__form button[type='submit'] {
+  background: var(--grad);
+  color: #fff;
+  border-color: transparent;
+}
+.askbar__form button[type='submit']:disabled {
+  opacity: 0.45;
+}
+.askbar__mic {
+  background: var(--grad-soft);
+  transition:
+    transform 0.2s var(--ease),
+    background 0.2s;
+}
+.askbar__mic:hover:not(:disabled) {
+  transform: scale(1.06);
+  background: var(--grad);
+  color: #fff;
+}
+.askbar__reply {
+  border: 1px solid var(--glass-border);
+  background: var(--glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  animation: rise 0.3s var(--ease);
+}
+.chat-fab {
+  background: var(--grad);
+  border-color: transparent;
+  box-shadow: var(--shadow-glow);
+}
+.chat-fab:hover:not(:disabled) {
+  filter: brightness(1.07);
+  transform: translateY(-2px);
+}
+.count {
+  background: #fff;
+  color: var(--accent);
+  font-weight: 800;
+}
+
+/* 会話のパネル */
+.drawer {
+  border-radius: 28px 0 0 28px;
+  background: var(--glass);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-left: 1px solid var(--glass-border);
+  animation: slide-in 0.3s var(--ease);
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+.bubble {
+  border: 0;
+  padding: 10px 14px;
+  border-radius: 18px;
+  line-height: 1.6;
+}
+.bubble--teacher {
+  margin-right: 32px;
+  background: var(--tile-bg);
+  border-bottom-left-radius: 6px;
+}
+.bubble--student {
+  margin-left: 32px;
+  background: var(--grad);
+  color: #fff;
+  border-bottom-right-radius: 6px;
+}
+.bubble--student strong {
+  color: rgba(255, 255, 255, 0.8);
+}
+.dialogue__form input {
+  border-radius: 999px;
+  padding: 10px 16px;
+}
+.dialogue__form button {
+  border-radius: 999px;
+}
+
+/* ダイアログ（クイズ・設定） */
+.quiz-dialog,
+.settings-dialog {
+  border: 0;
+  border-radius: 28px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+  animation: pop 0.25s var(--ease);
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+}
+.quiz-dialog::backdrop,
+.settings-dialog::backdrop {
+  background: rgba(8, 12, 24, 0.55);
+  backdrop-filter: blur(4px);
+}
+.quiz-dialog__header {
+  position: relative;
+  padding: 18px 20px;
+  border-bottom: 0;
+}
+.quiz-dialog__header::after {
+  content: '';
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--grad);
+  opacity: 0.8;
+}
+.quiz-dialog__body {
+  padding: 20px;
+  gap: 14px;
+}
+.quiz-dialog__body progress {
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  appearance: none;
+  border: 0;
+  background: var(--border);
+}
+.quiz-dialog__body progress::-webkit-progress-bar {
+  background: var(--border);
+}
+.quiz-dialog__body progress::-webkit-progress-value {
+  background: var(--grad);
+  border-radius: 999px;
+  transition: width 0.4s var(--ease);
+}
+.quiz-dialog__body progress::-moz-progress-bar {
+  background: var(--accent);
+}
+.quiz-dialog__question {
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.5;
+}
+.choice {
+  padding: 13px 18px;
+  border-radius: 16px;
+  font-weight: 600;
+}
+.choice:hover:not(:disabled) {
+  background: var(--grad-soft);
+  transform: translateX(3px);
+}
+.choice--correct {
+  background: color-mix(in srgb, var(--ok) 14%, var(--surface));
+}
+.choice--wrong {
+  background: color-mix(in srgb, var(--ng) 12%, var(--surface));
+}
+.quiz-dialog__score strong {
+  background: var(--grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: 3rem;
+  font-weight: 800;
+}
+.settings-dialog__preview span:last-child {
+  background: var(--grad);
+}
+
+/* スマホ */
+@media (max-width: 700px) {
+  .picker {
+    padding: 18px 14px;
+    border-radius: 24px;
+  }
+  .board {
+    padding: 22px 20px 16px;
+  }
+  .board::before {
+    margin: -22px -20px 4px;
+  }
+  .home__logo {
+    width: 54px;
+    height: 54px;
+  }
+  .drawer {
+    border-radius: 24px 24px 0 0;
+  }
+}
+
+/* 動きが苦手な人向け: 動きを止める（色や形の変化だけ残す） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+  .tile:hover:not(:disabled),
+  .unit:hover:not(:disabled),
+  .choice:hover:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* 画面の高さが足りないときは、補足の文言を畳む（styles.css の決まりを、上の display 指定が上書きしないように） */
+@media (max-height: 640px) {
+  .stage__status {
+    display: none;
+  }
+}
+
+/* 授業の画面（暗い背景）の上では、すりガラスより、ほぼ不透明の面のほうが読みやすい */
+.askbar__form,
+.askbar__reply {
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+}
+
+/* 会話のパネルは、後ろの画面が透けると読みにくいので、不透明にする */
+.drawer {
+  background: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* ホームのタイルの並び: 教科 5 つを 1 列に、「オリジナル」「MCP連携」は下に横長のカードで 2 つ */
+.tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.tiles .tile--original {
+  grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  justify-items: start;
+  column-gap: 16px;
+  row-gap: 0;
+  padding: 16px 20px;
+  text-align: left;
+}
+.tiles .tile--original .tile__icon {
+  grid-row: 1 / span 2;
+}
+.tiles .tile--original .tile__count {
+  align-self: start;
+}
+@media (min-width: 640px) {
+  .tiles {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+  .tiles .tile {
+    grid-column: span 2;
+  }
+  .tiles .tile--original {
+    grid-column: span 5;
+  }
+}
+
+/* =========================================================
+   授業の画面の並び（映像の授業も、資料の授業と同じ「上の帯・中央の画面・下の帯」を縦に並べる）
+   - 映像や先生の上に、帯やボタンを重ねない。
+   - 字幕は、先生の真下（.stage__teacher の中）に出す。
+   ========================================================= */
+.stage--video {
+  display: flex;
+  flex-direction: column;
+}
+.stage--video .stage__top {
+  position: static;
+  order: 0;
+  background: none;
+  padding: 10px 16px 8px;
+}
+.stage--video .stage__screen {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  min-height: 0;
+  order: 1;
+  display: flex;
+  padding: 0 16px;
+}
+.stage--video .stage__bottom {
+  position: static;
+  order: 2;
+  background: none;
+  padding: 10px 1020px 14px 16px; /* 右下の質問バーの幅だけ、右を空ける（資料の授業と同じ） */
+}
+@media (max-width: 1500px) {
+  .stage--video .stage__bottom {
+    padding-right: 16px;
+    padding-bottom: 130px;
+  }
+}
+@media (max-width: 700px) {
+  .stage--video .stage__bottom {
+    padding-bottom: 104px;
+  }
+  .stage--video .stage__screen {
+    padding: 0 12px;
+  }
+}
+
+/* 授業の映像: 枠の中に収める（上下の帯とは重ならない） */
+.stage--video .stage__lesson {
+  inset: 0 16px;
+  width: calc(100% - 32px);
+  border-radius: 20px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+}
+@media (max-width: 700px) {
+  .stage--video .stage__lesson {
+    inset: 0 12px;
+    width: calc(100% - 24px);
+  }
+}
+
+/* 先生と字幕を縦に並べる箱 */
+.stage__teacher {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.stage__teacher .stage__caption {
+  flex: none;
+  justify-self: auto;
+  width: 100%;
+  max-width: 60ch;
+  max-height: 34%;
+  overflow-y: auto;
+  text-align: left;
+}
+/* 映像の授業: 先生は中央に大きく、字幕はその真下 */
+.stage--video .stage__teacher {
+  flex: 1;
+}
+.stage--video .teacher {
+  margin: 0;
+  flex: none;
+  width: min(30vw, 38vh);
+}
+.stage--video .stage__avatar {
+  position: static;
+  inset: auto;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  border-radius: 20px;
+  object-fit: contain;
+}
+/* 資料の授業: 先生の枠は右の列いっぱいに、字幕はその下 */
+.stage--slides .stage__teacher .teacher,
+.stage--slides .stage__teacher .stage__avatar {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+@media (max-width: 700px) {
+  /* 狭い画面: 先生は右上に小さく出し（styles.css の決まり）、字幕はスライドの下に置く */
+  .stage--slides .stage__teacher {
+    display: contents;
+  }
+  .stage--slides .stage__teacher .stage__caption {
+    max-width: none;
+    max-height: none;
+  }
+}
+
+/* 縦が短い画面: 先生の円を小さくして、字幕・上下の帯と重ならないようにする */
+.stage--video .teacher {
+  width: min(30vw, 30vh);
+}
+@media (max-height: 760px) {
+  .stage--video .teacher {
+    width: min(26vw, 24vh);
+  }
+  .stage__teacher {
+    gap: 10px;
+  }
+}
