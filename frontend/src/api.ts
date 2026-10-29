@@ -1,4 +1,4 @@
-import type { AvatarSessionInfo, Grade, LessonView } from './types'
+import type { AvatarSessionInfo, CurriculumSubject, LessonView } from './types'
 
 // 開発時は Vite のプロキシ経由（同一オリジン）で呼ぶ。本番は VITE_API_BASE_URL にバックエンドの URL を指定する。
 const BASE: string = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -40,8 +40,11 @@ async function errorMessage(response: Response): Promise<string> {
 }
 
 export const api = {
-  createLesson: (topic: string, grade: Grade) =>
-    request<LessonView>('/api/lessons', { method: 'POST', body: JSON.stringify({ topic, grade }) }),
+  getCurriculum: () => request<{ subjects: CurriculumSubject[] }>('/api/curriculum'),
+
+  // 送るのは教材 DB の単元 ID だけ（自由入力の文章は送らない）
+  createLesson: (unitId: string) =>
+    request<LessonView>('/api/lessons', { method: 'POST', body: JSON.stringify({ unit_id: unitId }) }),
 
   getLesson: (id: string) => request<LessonView>(`/api/lessons/${id}`),
 
@@ -51,4 +54,7 @@ export const api = {
   avatarSession: () => request<AvatarSessionInfo>('/api/avatar/session', { method: 'POST' }),
 
   videoSrc: (view: LessonView): string | null => (view.video_url ? `${BASE}${view.video_url}` : null),
+
+  // 資料の画像。バックエンドが返した /api/images/ 配下のパスだけを受け付ける（それ以外の URL は表示しない）
+  imageSrc: (url: string | null): string | null => (url && url.startsWith('/api/images/') ? `${BASE}${url}` : null),
 }

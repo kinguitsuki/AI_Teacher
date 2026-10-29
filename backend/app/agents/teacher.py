@@ -11,6 +11,7 @@ Workflow では前段の出力が後段へ「ユーザーメッセージ」と�
 そのため researcher に題材と学年を書き写させ、検索結果由来のテキストがシステム指示に入らないようにしている。
 """
 
+from collections.abc import Sequence
 from typing import Protocol
 
 from google.adk import Agent, Workflow
@@ -28,7 +29,9 @@ ModelLike = str | BaseLlm  # 本番はモデル名、テストでは偽モデル
 
 
 class LessonPlanner(Protocol):
-    async def plan(self, *, lesson_id: str, topic: str, grade: str) -> tuple[Lesson, list[Source]]: ...
+    async def plan(
+        self, *, lesson_id: str, topic: str, grade: str, materials: Sequence[str] = (), media: str = "video"
+    ) -> tuple[Lesson, list[Source]]: ...
 
 
 class ChatResponder(Protocol):
@@ -68,10 +71,12 @@ class AdkLessonPlanner:
         self._runtime = AgentRuntime(build_lesson_pipeline(model), app_name="ai_teacher_lessons")
         self._timeout = timeout
 
-    async def plan(self, *, lesson_id: str, topic: str, grade: str) -> tuple[Lesson, list[Source]]:
+    async def plan(
+        self, *, lesson_id: str, topic: str, grade: str, materials: Sequence[str] = (), media: str = "video"
+    ) -> tuple[Lesson, list[Source]]:
         try:
             result = await self._runtime.ask(
-                session_id=lesson_id, text=user_message(topic, grade), timeout=self._timeout
+                session_id=lesson_id, text=user_message(topic, grade, materials, media), timeout=self._timeout
             )
         except ValidationError as exc:
             # Workflow が output_schema を検証して投げる。設定ミス（ValueError 全般）を隠さないよう、この型だけ変換する

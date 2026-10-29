@@ -3,6 +3,7 @@
 高コストなエンドポイントには、アクセスコードとレート制限を Depends() で必ず付ける。
 """
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Annotated
@@ -12,8 +13,18 @@ from fastapi.responses import FileResponse
 
 from .agents.teacher import ChatResponder
 from .config import Settings
+from .curriculum import IMAGE_NAME_PATTERN, IMAGES_DIR, SUBJECTS, CurriculumStore
 from .lessons import LessonStore
-from .schemas import AvatarSession, ChatRequest, ChatResponse, LessonRequest, LessonView
+from .schemas import (
+    AvatarSession,
+    ChatRequest,
+    ChatResponse,
+    CurriculumSubject,
+    CurriculumUnit,
+    CurriculumView,
+    LessonRequest,
+    LessonView,
+)
 from .security import enforce_access_code, enforce_rate_limit
 from .services import heygen
 
@@ -31,6 +42,7 @@ class Services:
     settings: Settings
     store: LessonStore
     responder: ChatResponder
+    curriculum: CurriculumStore
 
 
 def get_services(request: Request) -> Services:
@@ -52,10 +64,45 @@ async def health(services: Deps) -> dict:
     return {"status": "ok", "mock": services.settings.use_mock}
 
 
+@router.get("/curriculum", dependencies=[Depends(enforce_rate_limit)])
+async def get_curriculum(services: Deps) -> CurriculumView:
+    """教科ごとの単元の一覧。授業の選択画面が使う。"""
+    units = await asyncio.to_thread(services.curriculum.units)
+    return CurriculumView(
+        subjects=[
+            CurriculumSubject(
+                subject=subject,
+                units=[
+                    CurriculumUnit(id=u.id, grade=u.grade, title=u.title, summary=u.summary, media=u.media)
+                    for u in units
+                    if u.subject == subject
+                ],
+            )
+            for subject in SUBJECTS
+        ]
+    )
+
+
+@router.get("/images/{name}", dependencies=[Depends(enforce_rate_limit)])
+async def get_image(name: Annotated[str, Path(pattern=IMAGE_NAME_PATTERN)]) -> FileResponse:
+    """授業の資料の画像。ファイル名は決まった形（小文字・数字・ハイフン + .svg）だけで、決まった場所からしか配信しない。"""
+    file = IMAGES_DIR / name
+    if not file.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "画像が見つかりません")
+    return FileResponse(
+        file,
+        media_type="image/svg+xml",
+        # 画像として表示する用途だけ。直接開かれても、SVG 内のスクリプトなどが動かないようにする
+        headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "Cache-Control": "public, max-age=3600"},
+    )
+
+
 @router.post("/lessons", status_code=status.HTTP_202_ACCEPTED, dependencies=Guarded)
 async def create_lesson(body: LessonRequest, services: Deps) -> LessonView:
-    record = services.store.create(body.topic, body.grade)
-    return services.store.view(record)
+    unit = await asyncio.to_thread(services.curriculum.unit, body.unit_id)
+    if unit is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "選んだ単元が見つかりません")
+    return services.store.view(services.store.create(unit))
 
 
 @router.get("/lessons/{lesson_id}", dependencies=[Depends(enforce_rate_limit)])

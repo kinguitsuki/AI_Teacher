@@ -21,6 +21,9 @@ export function LessonNotes({ view, phase }: { view: LessonView | null; phase: P
           <li key={point}>{point}</li>
         ))}
       </ul>
+      {view.references.length > 0 && (
+        <p className="muted">この授業は、教材「{view.references.join('」「')}」をもとに作りました。</p>
+      )}
       {sources.length > 0 && (
         <details>
           <summary>先生が調べた出典（{sources.length} 件）</summary>

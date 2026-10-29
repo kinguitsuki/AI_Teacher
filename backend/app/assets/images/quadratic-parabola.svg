@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" role="img" aria-label="二次関数 y = (x − 2)² − 1 のグラフ。頂点は (2, −1) の、下に凸の放物線">
+  <rect width="480" height="300" rx="16" fill="#f4f7ff"/>
+  <g stroke="#5d667d" stroke-width="2" fill="none">
+    <line x1="60" y1="200" x2="420" y2="200"/>
+    <line x1="160" y1="30" x2="160" y2="280"/>
+  </g>
+  <path d="M 160 80 Q 240 400 320 80" fill="none" stroke="#2f6bff" stroke-width="4"/>
+  <g fill="#b3261e">
+    <circle cx="240" cy="240" r="6"/>
+    <circle cx="200" cy="200" r="5"/>
+    <circle cx="280" cy="200" r="5"/>
+  </g>
+  <line x1="240" y1="40" x2="240" y2="280" stroke="#b3261e" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <g font-family="system-ui, 'Yu Gothic UI', Meiryo, sans-serif" fill="#1c2233">
+    <text x="252" y="262" font-size="18" fill="#b3261e">頂点 (2, −1)</text>
+    <text x="300" y="52" font-size="20">y = (x − 2)² − 1</text>
+    <text x="252" y="38" font-size="13" fill="#5d667d">軸 x = 2</text>
+    <text x="412" y="192" font-size="14">x</text>
+    <text x="168" y="44" font-size="14">y</text>
+  </g>
+</svg>

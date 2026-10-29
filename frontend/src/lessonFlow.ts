@@ -42,6 +42,8 @@ export type FlowEvent =
 export interface FlowResult {
   state: FlowState
   say: string | null
+  /** say が「授業の解説」のとき true。資料（スライド）の授業では、解説の代わりにスライドを 1 枚ずつ説明する。 */
+  explain?: boolean
 }
 
 export const VIDEO_READY_LINE = '映像ができました。予想と比べながら、よく見てみましょう。'
@@ -132,5 +134,5 @@ function advanceFromWaiting(state: FlowState): FlowResult {
 function startExplanation(state: FlowState): FlowResult {
   const lesson = state.view?.lesson
   if (!lesson || state.explanationStarted) return { state, say: null }
-  return { state: { ...state, phase: 'explaining', explanationStarted: true }, say: lesson.explanation }
+  return { state: { ...state, phase: 'explaining', explanationStarted: true }, say: lesson.explanation, explain: true }
 }

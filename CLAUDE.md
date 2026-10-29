@@ -34,5 +34,10 @@ Google AI Challenge（締切 2026-11-30）応募作。HeyGen のアバター先�
 - uv 配布の Python は、スマート アプリ コントロールにブロックされる。python.org の署名付き Python を使う。
 - UI は「授業が主役」。先生（HeyGen の `<video>`）と授業の映像は同じ場所で入れ替わる。**HeyGen の `<video>` は、映像の表示中も外さず `hidden` にするだけ**
   （SDK が映像を流し込む先のため）。クイズは授業の最後に `<dialog>` で出す。進行は `frontend/src/lessonFlow.ts` が決める。
+- 授業は教材 DB の単元（`unit_id`）から作る。自由入力の題材は受け付けない。RAG は `backend/app/curriculum.py`
+  （SQLite＋埋め込み、失敗時は文字の重なり検索）。DB は空のときだけ同梱 JSON を投入する。教材は `<materials>` で囲んでデータ扱いにする。
+- **動画にするかは単元の `media`（DB）が決める。** `video` だけ Omni を呼ぶ。`slides` は動画を作らず、スライド（`Lesson.slides`）を先生が 1 枚ずつ説明する。
+  スライドの画像はモデルに URL を作らせない（`material_no` から `attach_slide_images` が DB の画像を付ける）。画像は `/api/images/{name}` で配信（ファイル名を厳格に制限）。
+  進行は `lessonFlow` の `explain` フラグで、App がスライド送り（`narrateSlides`）に切り替える。生徒が話しかけたら `stopTalking` で説明を止める。
 - モックモードでも動画をキャッシュへ書く。Docker は読み取り専用なので、`/app/.cache` の tmpfs に `mode=1777` が必要（非 root が書けない）。
 - モック映像 `backend/app/assets/mock_lesson.mp4` は、Edge の MediaRecorder で作った差し替え可能なダミー。

@@ -19,6 +19,7 @@ const lesson = {
   key_points: [],
   quiz: [],
   video_prompt_en: 'x',
+  slides: [],
 }
 
 const readyVideo = { status: 'ready', video_status: 'ready', video_url: '/api/lessons/x/video' } as const
@@ -27,6 +28,10 @@ function view(overrides: Partial<LessonView> = {}): LessonView {
   return {
     id: 'a'.repeat(32),
     topic: '炎色反応',
+    subject: '理科',
+    grade: '中学生',
+    references: [],
+    media: 'video',
     status: 'planned',
     video_status: 'generating',
     lesson,
@@ -74,6 +79,20 @@ describe('授業の進行', () => {
     ])
     expect(state.phase).toBe('intro')
     expect(said).toEqual([lesson.intro])
+  })
+
+  it('資料の授業（映像なし）は、導入のあとすぐ説明へ進む。説明であることを呼び出し側へ伝える', () => {
+    const slidesView = view({ media: 'slides', video_status: 'skipped', status: 'ready' })
+    let { state } = run([{ type: 'start' }, { type: 'snapshot', view: slidesView }])
+    expect(state.phase).toBe('intro')
+
+    const result = step(state, { type: 'speechEnded' }) // 導入が終わる
+    expect(result.state.phase).toBe('explaining')
+    expect(result.say).toBe(lesson.explanation)
+    expect(result.explain).toBe(true) // 呼び出し側は、これを見てスライドを 1 枚ずつ説明する
+
+    state = result.state
+    expect(step(state, { type: 'speechEnded' }).state.phase).toBe('qa') // 説明が終われば、質問タイム
   })
 
   it('導入が終わっても映像が生成中なら待つ。できたら映像に切り替わる', () => {
