@@ -29,6 +29,7 @@ function view(overrides: Partial<LessonView> = {}): LessonView {
     id: 'a'.repeat(32),
     topic: '炎色反応',
     subject: '理科',
+    purpose: 'lesson',
     grade: '中学生',
     references: [],
     media: 'video',

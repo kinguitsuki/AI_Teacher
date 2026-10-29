@@ -14,7 +14,10 @@ from fastapi.responses import FileResponse
 from .agents.teacher import ChatResponder
 from .config import Settings
 from .curriculum import IMAGE_NAME_PATTERN, IMAGES_DIR, SUBJECTS, CurriculumStore
+from .guard import looks_unsafe
+from .lesson_rules import MAX_MINUTES, MIN_MINUTES, MINUTES_STEP
 from .lessons import LessonStore
+from .mcp_sources import McpError, McpHub
 from .scenario import MAX_UPLOAD_BYTES, ScenarioError, parse_upload
 from .schemas import (
     AvatarSession,
@@ -25,6 +28,12 @@ from .schemas import (
     CurriculumView,
     LessonRequest,
     LessonView,
+    McpConnectorView,
+    McpItem,
+    McpLessonRequest,
+    McpSearchRequest,
+    McpSearchResponse,
+    Purpose,
 )
 from .security import enforce_access_code, enforce_rate_limit
 from .services import heygen
@@ -44,6 +53,7 @@ class Services:
     store: LessonStore
     responder: ChatResponder
     curriculum: CurriculumStore
+    mcp: McpHub
 
 
 def get_services(request: Request) -> Services:
@@ -106,11 +116,43 @@ async def create_lesson(body: LessonRequest, services: Deps) -> LessonView:
     return services.store.view(services.store.create(unit))
 
 
+@router.get("/mcp/connectors", dependencies=[Depends(enforce_rate_limit)])
+async def mcp_connectors(services: Deps) -> list[McpConnectorView]:
+    """連携できる学習サービスの一覧（運営者が設定したもの）。URL などは返さない。"""
+    return [McpConnectorView(id=c.id, name=c.name, description=c.description) for c in services.mcp.connectors()]
+
+
+@router.post("/mcp/search", dependencies=Guarded)
+async def mcp_search(body: McpSearchRequest, services: Deps) -> McpSearchResponse:
+    """連携先の MCP サーバーで教材を検索する。外部へ出ていく通信なので、アクセスコードとレート制限を付ける。"""
+    if looks_unsafe(body.query):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "その言葉では検索できません。")
+    if services.mcp.connector(body.connector_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "その連携先は登録されていません。")
+    try:
+        found = await services.mcp.search(body.connector_id, body.query)
+    except McpError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc))
+    return McpSearchResponse(items=[McpItem(id=item_id, title=m.title, summary=m.summary) for item_id, m in found])
+
+
+@router.post("/mcp-lessons", status_code=status.HTTP_202_ACCEPTED, dependencies=Guarded)
+async def create_mcp_lesson(body: McpLessonRequest, services: Deps) -> LessonView:
+    """連携先で見つけた教材から授業を作る。教材の本文は、サーバーが預かっているもの（結果の ID）だけを使う。"""
+    kept = services.mcp.shelf.get(body.item_id)
+    if kept is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "教材が見つかりません。もう一度検索してください。")
+    source_name, material = kept
+    return services.store.view(services.store.create_from_material(source_name, material, body.media, body.purpose))
+
+
 @router.post("/original-lessons", status_code=status.HTTP_202_ACCEPTED, dependencies=Guarded)
 async def create_original_lesson(
     services: Deps,
     file: Annotated[UploadFile, File(description="授業シナリオ（PDF または .txt / .md）")],
     media: Annotated[Literal["video", "slides"], Form()] = "slides",
+    minutes: Annotated[int | None, Form(ge=MIN_MINUTES, le=MAX_MINUTES, multiple_of=MINUTES_STEP)] = None,
+    purpose: Annotated[Purpose, Form()] = "lesson",
 ) -> LessonView:
     """学校・教育機関のオリジナルの授業。授業シナリオのファイルを受け取り、その流れどおりに授業を作る。
 
@@ -122,7 +164,7 @@ async def create_original_lesson(
         scenario = parse_upload(data, file.filename)
     except ScenarioError as exc:
         raise HTTPException(exc.status, str(exc))
-    return services.store.view(services.store.create_original(scenario, media))
+    return services.store.view(services.store.create_original(scenario, media, minutes, purpose))
 
 
 @router.get("/lessons/{lesson_id}", dependencies=[Depends(enforce_rate_limit)])

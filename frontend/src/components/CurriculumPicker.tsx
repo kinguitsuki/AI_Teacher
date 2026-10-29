@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { GRADES, countByGrade, filterUnits, unitsOf, type GradeFilter } from '../curriculum'
-import { SUBJECTS, type CurriculumSubject, type Media } from '../types'
+import { SUBJECTS, type CurriculumSubject, type Media, type Purpose } from '../types'
+import { McpForm } from './McpForm'
 import { OriginalForm } from './OriginalForm'
 import { SubjectIcon } from './SubjectIcon'
 
-/** 授業の始め方: 教材 DB の単元を選ぶ / 学校・教育機関の授業シナリオ（ファイル）から作る */
-export type StartRequest = { unitId: string } | { original: { file: File; media: Media } }
+/** 授業の始め方: 教材 DB の単元を選ぶ / 学校・教育機関の授業シナリオ（ファイル）から作る / MCP 連携先の教材から作る */
+export type StartRequest = { unitId: string } | { original: { file: File; media: Media; minutes?: number; purpose: Purpose } } | { mcp: { itemId: string; media: Media; purpose: Purpose } }
 
 export const ORIGINAL = 'オリジナル' // 教科ではなく、授業シナリオから作る授業
+export const MCP = 'MCP連携' // 教科ではなく、外部の学習サービス（MCP）の教材から作る授業
 
 interface Props {
   busy: boolean
@@ -79,7 +81,24 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
             <span className="tile__name">{ORIGINAL}</span>
             <span className="tile__count">指導案から授業</span>
           </button>
+          {/* 外部の学習サービス（MCP）の教材から作る授業。連携先は運営者が設定する */}
+          <button type="button" className="tile tile--original" onClick={() => chooseSubject(MCP)}>
+            <span className="tile__icon">
+              <SubjectIcon subject={MCP} />
+            </span>
+            <span className="tile__name">{MCP}</span>
+            <span className="tile__count">学習サービスから授業</span>
+          </button>
         </div>
+      </section>
+    )
+  }
+
+  // ①'' MCP 連携: 学習サービスを選び、教材を検索して選ぶ
+  if (subject === MCP) {
+    return (
+      <section className="card picker" aria-label="MCP 連携の授業">
+        <McpForm busy={busy} onBack={() => chooseSubject(null)} onSubmit={(mcp) => onSubmit({ mcp })} />
       </section>
     )
   }

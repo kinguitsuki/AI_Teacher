@@ -11,6 +11,10 @@ from pydantic import BaseModel, Field, field_validator
 
 from .curriculum import UNIT_ID_PATTERN, Grade
 from .guard import clean_text
+from .mcp_sources import CONNECTOR_ID_PATTERN, ITEM_ID_PATTERN, MAX_QUERY_CHARS, clean_query
+
+
+Purpose = Literal["lesson", "weakness", "practice"]  # lesson_rules.PURPOSES と同じ
 
 
 class Source(BaseModel):
@@ -74,6 +78,45 @@ class CurriculumView(BaseModel):
     subjects: list[CurriculumSubject]
 
 
+class McpConnectorView(BaseModel):
+    """画面に見せる連携先。URL や認証情報は含めない。"""
+
+    id: str
+    name: str
+    description: str
+
+
+class McpSearchRequest(BaseModel):
+    connector_id: str = Field(pattern=CONNECTOR_ID_PATTERN)
+    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
+
+    @field_validator("query")
+    @classmethod
+    def _clean_query(cls, value: str) -> str:
+        cleaned = clean_query(value)
+        if not cleaned:
+            raise ValueError("query is empty")
+        return cleaned
+
+
+class McpItem(BaseModel):
+    id: str  # サーバーが一時的に預かっている結果の ID。本文はここへ出さない
+    title: str
+    summary: str
+
+
+class McpSearchResponse(BaseModel):
+    items: list[McpItem]
+
+
+class McpLessonRequest(BaseModel):
+    """授業にできるのは、直前の検索で見つかった教材（結果の ID）だけ。教材の本文は画面から送れない。"""
+
+    item_id: str = Field(pattern=ITEM_ID_PATTERN)
+    media: Literal["video", "slides"] = "slides"
+    purpose: Purpose = "lesson"
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=300)
 
@@ -95,6 +138,7 @@ class LessonView(BaseModel):
     topic: str
     subject: str = ""
     grade: str = ""
+    purpose: Purpose = "lesson"
     media: Literal["video", "slides"] = "video"  # 映像で見せるか、資料（スライド）で進めるか
     references: list[str] = []  # 授業づくりに使った教材（単元名）。どの教材をもとにしたかを見せる
     # planning: 設計中 / planned: 台本ができた（動画は生成中でもよい）/ ready: 完了 / refused: 扱えない話題 / failed: エラー

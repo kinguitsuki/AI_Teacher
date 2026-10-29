@@ -46,6 +46,39 @@ describe('api クライアント', () => {
     expect((error as ApiError).message).toBe('入力内容を確認してください。')
   })
 
+  it('MCP 連携: 検索は連携先の ID と検索語だけを送り、授業は結果の ID だけを送る（教材の本文は送らない）', async () => {
+    const fetchMock = mockFetch(200, { items: [] })
+    await api.searchMcp('demo-video', '光合成')
+    const [searchUrl, search] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(searchUrl).toBe('/api/mcp/search')
+    expect(JSON.parse(search.body as string)).toEqual({ connector_id: 'demo-video', query: '光合成' })
+
+    await api.createMcpLesson('a'.repeat(32), 'slides')
+    const [lessonUrl, lesson] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
+    expect(lessonUrl).toBe('/api/mcp-lessons')
+    expect(JSON.parse(lesson.body as string)).toEqual({ item_id: 'a'.repeat(32), media: 'slides', purpose: 'lesson' })
+  })
+
+  it('オリジナルの授業: 長さ（分）は指定したときだけ、フォームに入れて送る', async () => {
+    const fetchMock = mockFetch(202, { id: 'x' })
+    const file = new File(['x'], 'a.txt')
+    await api.createOriginalLesson(file, 'slides', 45)
+    await api.createOriginalLesson(file, 'video')
+    const [first, second] = fetchMock.mock.calls.map((c) => (c as unknown as [string, RequestInit])[1].body as FormData)
+    expect(first.get('minutes')).toBe('45')
+    expect(first.get('purpose')).toBe('lesson')
+    expect(second.has('minutes')).toBe(false)
+  })
+
+  it('目的（弱点の補強・対策テスト）を、授業の作成へ渡す', async () => {
+    const fetchMock = mockFetch(202, { id: 'x' })
+    await api.createOriginalLesson(new File(['x'], 'a.png'), 'slides', 30, 'weakness')
+    await api.createMcpLesson('a'.repeat(32), 'slides', 'practice')
+    const [original, mcp] = fetchMock.mock.calls.map((c) => (c as unknown as [string, RequestInit])[1].body)
+    expect((original as FormData).get('purpose')).toBe('weakness')
+    expect(JSON.parse(mcp as string)).toMatchObject({ purpose: 'practice' })
+  })
+
   it('動画の URL を組み立てる。動画がなければ null', () => {
     const base = { video_url: null } as never
     expect(api.videoSrc(base)).toBeNull()

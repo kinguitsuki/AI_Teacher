@@ -42,6 +42,13 @@ Google AI Challenge（締切 2026-11-30）応募作。HeyGen のアバター先�
 - **オリジナルの授業**（`POST /api/original-lessons`・`backend/app/scenario.py`）: 授業シナリオ（PDF/.txt/.md）から授業を作る。
   **PDF はサーバーで解析しない**（pypdf 等は DoS 系の脆弱性が頻発。`docs/security-baseline.md` §7）。Gemini に添付して読ませる。ファイルは保存せず、
   作り終えたらメモリ・ADK セッション（`forget=True`）から捨てる。大きさは `UploadLimitMiddleware` が受け取りの途中で打ち切る（nginx は 6MB）。
+- 授業の目的 `purpose`（`lesson`/`weakness`/`practice`。`lesson_rules.PURPOSES`・`QUIZ_LIMIT`）: 答案・間違えた問題を `<scenario>`/添付/`<materials>` として渡し、弱点分析 → 補強授業 / 対策テスト。氏名等は書き写さない指示と、画面の注意書きがある。個人情報を保存しない。
+- オリジナルの授業の長さ（`minutes`: 5〜60 の 5 分刻み）: スライドの上限は `lesson_rules.slide_limit`（5 分に 1 枚、3〜12 枚。指定なしは 6 枚）。フロントの `scenarioFile.ts`（`MINUTES`・`slideCountFor`）と値をそろえる。
+- **MCP 連携**（`POST /api/mcp/search`・`/api/mcp-lessons`・`backend/app/mcp_sources.py`）: 外部の学習サービスの教材を検索して授業にする。
+  **接続先は運営者の設定ファイル（`MCP_CONNECTORS_PATH`）だけ**（画面から URL を渡す口は作らない＝SSRF）。呼ぶツールは設定した検索ツール 1 つだけ
+  （モデルにツールを選ばせない）。トークンは環境変数の「名前」だけ書き、値は出さない。画面へ出すのは題名と要約だけで、本文は `MaterialShelf` が預かり、授業は「結果の ID」から作る。
+  SDK（`mcp`）は完全固定。**2.2.0 未満はリダイレクトで認証ヘッダーが漏れる（CVE-2026-116685）ので使わない**。接続は `legacy` を先に試す（`auto` を先にすると失敗の確定に数秒かかった）。
+  閉じるときの DELETE は送らない（`terminate_on_close=False`。待つと 5 秒かかるサーバーがある）。モックはプロセス内のデモ MCP サーバー（`mcp_demo.py`）。
 - 声での質問: HeyGen 接続中はアバターのマイク、それ以外は `speechInput.ts`（Web Speech API・1 回ずつ。常時聞かない＝先生の声を拾わない）。
   スライドと先生の幅の比は `settings.ts`（localStorage）→ `LessonStage` が CSS 変数 `--screen-fr` / `--teacher-fr` で渡す。
 - モックモードでも動画をキャッシュへ書く。Docker は読み取り専用なので、`/app/.cache` の tmpfs に `mode=1777` が必要（非 root が書けない）。

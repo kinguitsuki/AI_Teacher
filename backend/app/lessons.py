@@ -17,6 +17,7 @@ from .agents.teacher import LessonPlanner
 from .curriculum import Retriever, Unit
 from .guard import looks_unsafe
 from .lesson_rules import LessonRejected, attach_slide_images, build_video_prompt, sanitize_lesson
+from .mcp_sources import Material
 from .scenario import Scenario
 from .schemas import Lesson, LessonView, Source
 from .services.video import VideoCache, VideoGenerationError, VideoGenerator
@@ -37,7 +38,10 @@ class LessonRecord:
     subject: str = ""
     media: str = "video"
     unit: Unit | None = None
+    purpose: str = "lesson"  # lesson / weakness / practice（lesson_rules.PURPOSES）
+    minutes: int | None = None  # 授業の長さ（分）。オリジナルの授業で指定する
     scenario: Scenario | None = None  # オリジナルの授業のシナリオ。授業を作り終えたら、メモリから捨てる
+    external: list[str] = field(default_factory=list)  # MCP 連携で見つけた教材の本文（外部のデータ。授業づくりの材料）
     references: list[str] = field(default_factory=list)
     status: str = "planning"
     video_status: str = "pending"
@@ -95,7 +99,7 @@ class LessonStore:
         task.add_done_callback(self._tasks.discard)
         return record
 
-    def create_original(self, scenario: Scenario, media: str) -> LessonRecord:
+    def create_original(self, scenario: Scenario, media: str, minutes: int | None = None, purpose: str = "lesson") -> LessonRecord:
         """オリジナルの授業。教材 DB の単元ではなく、学校や教育機関が作った授業シナリオ（PDF・テキスト）から作る。"""
         record = LessonRecord(
             id=uuid.uuid4().hex,
@@ -103,7 +107,23 @@ class LessonStore:
             grade="",  # シナリオが決める。画面には出さない
             subject=ORIGINAL_SUBJECT,
             media=media,
+            minutes=minutes,
+            purpose=purpose,
             scenario=scenario,
+        )
+        return self._start(record)
+
+    def create_from_material(self, source_name: str, material: Material, media: str, purpose: str = "lesson") -> LessonRecord:
+        """MCP 連携の授業。外部の学習サービスで見つけた教材 1 件を材料にして、授業を作る。"""
+        record = LessonRecord(
+            id=uuid.uuid4().hex,
+            topic=material.title,
+            grade="",
+            subject=source_name,  # 画面には、連携先の名前を出す
+            media=media,
+            purpose=purpose,
+            external=[material.text],
+            references=[f"{source_name}: {material.title}"],
         )
         return self._start(record)
 
@@ -117,6 +137,7 @@ class LessonStore:
             subject=record.subject,
             grade=record.grade,
             media=record.media,  # type: ignore[arg-type]
+            purpose=record.purpose,  # type: ignore[arg-type]
             references=record.references,
             status=record.status,  # type: ignore[arg-type]
             video_status=record.video_status,  # type: ignore[arg-type]
@@ -131,21 +152,25 @@ class LessonStore:
     async def _run(self, record: LessonRecord) -> None:
         try:
             scenario = record.scenario
-            if looks_unsafe(record.topic) or (scenario is not None and scenario.text and looks_unsafe(scenario.text)):
+            texts = [record.topic, *record.external, *([scenario.text] if scenario is not None and scenario.text else [])]
+            if any(looks_unsafe(t) for t in texts):
                 return self._refuse(record, REFUSAL_MESSAGE)
 
             # RAG: 選んだ単元に関係する教材を検索し、授業づくりの入力に添える（オリジナルの授業は、シナリオが設計図）
             chunks = await self._retriever.retrieve(record.unit) if record.unit else []
-            record.references = list(dict.fromkeys(c.unit_title for c in chunks))
+            if record.unit:
+                record.references = list(dict.fromkeys(c.unit_title for c in chunks))
             lesson, sources = await self._planner.plan(
                 lesson_id=record.id,
                 topic=record.topic,
                 grade=record.grade or "指定なし",
-                materials=[c.text for c in chunks],
+                materials=[*record.external, *(c.text for c in chunks)],
                 media=record.media,
                 scenario=scenario,
+                minutes=record.minutes,
+                purpose=record.purpose,
             )
-            lesson = sanitize_lesson(lesson, record.media)
+            lesson = sanitize_lesson(lesson, record.media, record.minutes, record.purpose)
             if not lesson.allowed:
                 return self._refuse(record, lesson.refusal_reason or REFUSAL_MESSAGE)
             lesson = attach_slide_images(lesson, chunks)  # スライドの画像は、教材 DB のものだけを付ける

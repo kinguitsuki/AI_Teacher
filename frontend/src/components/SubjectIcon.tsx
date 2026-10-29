@@ -40,6 +40,16 @@ const PATHS: Record<string, React.ReactNode> = {
       <path d="M12 18v-6M9.5 14.5 12 12l2.5 2.5" />
     </>
   ),
+  // つながったノード: 外部の学習サービスとの連携（MCP）
+  'MCP連携': (
+    <>
+      <circle cx="12" cy="12" r="2.5" />
+      <circle cx="5" cy="6" r="2" />
+      <circle cx="19" cy="6" r="2" />
+      <circle cx="12" cy="20" r="2" />
+      <path d="M10 10.5 6.5 7.5M14 10.5l3.5-3M12 14.5V18" />
+    </>
+  ),
   // 吹き出しと A
   英語: (
     <>

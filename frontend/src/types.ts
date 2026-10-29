@@ -53,12 +53,29 @@ export interface CurriculumSubject {
   units: CurriculumUnit[]
 }
 
+/** MCP 連携で使える学習サービス（運営者が設定したもの）。URL などはサーバーが返さない */
+export interface McpConnector {
+  id: string
+  name: string
+  description: string
+}
+
+/** 連携先で見つかった教材。本文は画面へ来ない（サーバーが預かり、結果の ID で授業にする） */
+export interface McpItem {
+  id: string
+  title: string
+  summary: string
+}
+
+export type Purpose = 'lesson' | 'weakness' | 'practice' // ふつうの授業 / 弱点の補強授業 / 対策テスト
+
 export interface LessonView {
   id: string
   topic: string
   subject: string
   grade: string
   media: Media
+  purpose: Purpose
   references: string[] // 授業づくりに使った教材（単元名）
   status: LessonStatus
   video_status: VideoStatus

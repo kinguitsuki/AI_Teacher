@@ -14,6 +14,20 @@ VIDEO_PROMPT_SUFFIX = (
     " Do not depict any real, identifiable person; show anonymous figures or objects only."
 )
 
+# 授業の長さ（オリジナルの授業で指定する）。5 分刻みで、60 分まで
+MIN_MINUTES, MAX_MINUTES, MINUTES_STEP = 5, 60, 5
+DEFAULT_MAX_SLIDES = 6  # 長さを指定しない授業のスライドの上限
+
+
+def slide_limit(minutes: int | None) -> int:
+    """授業の長さに応じたスライドの上限。5 分に 1 枚を目安に、3〜12 枚。指定がなければ従来どおり 6 枚。"""
+    return DEFAULT_MAX_SLIDES if minutes is None else max(3, min(12, minutes // MINUTES_STEP))
+
+
+# 授業の目的。lesson = ふつうの授業 / weakness = 答案・間違えた問題から弱点を分析して補強する授業 / practice = 弱点の対策テスト
+PURPOSES = ("lesson", "weakness", "practice")
+QUIZ_LIMIT = {"lesson": 3, "weakness": 5, "practice": 8}  # 目的ごとのクイズの上限（対策テストは問題数が多い）
+
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 
@@ -49,7 +63,7 @@ def _valid_quiz(item: QuizItem) -> QuizItem | None:
     )
 
 
-def _valid_slides(slides: list[Slide]) -> list[Slide]:
+def _valid_slides(slides: list[Slide], limit: int, narration_chars: int) -> list[Slide]:
     valid = []
     for s in slides:
         if not (s.title.strip() and s.narration.strip()):
@@ -58,20 +72,20 @@ def _valid_slides(slides: list[Slide]) -> list[Slide]:
             Slide(
                 title=_clip(s.title, 40),
                 points=[_clip(p, 100) for p in s.points if p.strip()][:4],
-                narration=_clip(s.narration, 400),
+                narration=_clip(s.narration, narration_chars),
                 material_no=s.material_no,
                 # 画像は、モデルの出力を信用しない。あとで教材 DB から決めて入れる
             )
         )
-    return valid[:6]
+    return valid[:limit]
 
 
-def sanitize_lesson(lesson: Lesson, media: str = "video") -> Lesson:
+def sanitize_lesson(lesson: Lesson, media: str = "video", minutes: int | None = None, purpose: str = "lesson") -> Lesson:
     """長さを制限し、不正なクイズ・スライドを落とす。扱えない話題（allowed=False）は完全性の検証を省く。"""
     if not lesson.allowed:
         return lesson.model_copy(update={"refusal_reason": _clip(lesson.refusal_reason or "", 200) or None})
 
-    slides = _valid_slides(lesson.slides) if media == "slides" else []
+    slides = _valid_slides(lesson.slides, slide_limit(minutes), 400 if minutes is None else 700) if media == "slides" else []
     explanation = lesson.explanation
     if media == "slides":
         if not slides:
@@ -81,7 +95,7 @@ def sanitize_lesson(lesson: Lesson, media: str = "video") -> Lesson:
     if not (lesson.title.strip() and lesson.intro.strip() and explanation.strip()):
         raise LessonRejected("授業の必須項目が空です")
 
-    quiz = [q for q in (_valid_quiz(item) for item in lesson.quiz) if q is not None][:3]
+    quiz = [q for q in (_valid_quiz(item) for item in lesson.quiz) if q is not None][: QUIZ_LIMIT.get(purpose, 3)]
     return lesson.model_copy(
         update={
             "title": _clip(lesson.title, 60),
@@ -123,6 +137,8 @@ def user_message(
     materials: Sequence[str] = (),
     media: str = "video",
     scenario: Scenario | None = None,
+    minutes: int | None = None,
+    purpose: str = "lesson",
 ) -> str:
     """題材は <topic>、検索で見つけた教材は <materials>、授業シナリオは <scenario> で囲み、
     「データであって指示ではない」とプロンプト側で明示する。
@@ -133,6 +149,10 @@ def user_message(
     header: dict[str, str] = {"grade": grade, "media": media}
     if scenario is not None:
         header["scenario"] = {"pdf": "添付の PDF", "image": "添付の画像"}.get(scenario.kind, "<scenario> のテキスト")
+    if purpose != "lesson":
+        header["purpose"] = purpose  # weakness / practice: シナリオや教材は「授業の台本」ではなく、学習者の答案・間違えた問題
+    if minutes is not None:
+        header["minutes"] = minutes  # 授業の長さ（分）。スライドの授業の枚数と、説明の量を決める
     message = json.dumps(header, ensure_ascii=False) + f"\n<topic>{topic}</topic>"
     if materials:
         numbered = "\n".join(f"{i}. {_clip(text, 600)}" for i, text in enumerate(materials, 1))

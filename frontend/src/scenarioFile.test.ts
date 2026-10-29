@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_SCENARIO_BYTES, formatSize, validateScenarioFile } from './scenarioFile'
+import { MAX_SCENARIO_BYTES, MINUTES, formatSize, slideCountFor, validateScenarioFile } from './scenarioFile'
 
 describe('授業シナリオのファイル', () => {
   it('PDF・テキスト・Markdown は受け付ける（大文字の拡張子も）', () => {
@@ -26,5 +26,18 @@ describe('授業シナリオのファイル', () => {
     expect(formatSize(500)).toBe('500B')
     expect(formatSize(2048)).toBe('2KB')
     expect(formatSize(3 * 1024 * 1024)).toBe('3.0MB')
+  })
+})
+
+describe('授業の長さ', () => {
+  it('5 分刻みで 60 分まで。初期値も範囲の中の 5 分刻み', () => {
+    expect([MINUTES.min, MINUTES.max, MINUTES.step]).toEqual([5, 60, 5])
+    expect(MINUTES.initial % MINUTES.step).toBe(0)
+    expect(MINUTES.initial).toBeGreaterThanOrEqual(MINUTES.min)
+    expect(MINUTES.initial).toBeLessThanOrEqual(MINUTES.max)
+  })
+
+  it('見込みのスライド枚数は、5 分に 1 枚で 3〜12 枚（サーバーの slide_limit と同じ）', () => {
+    expect([5, 15, 30, 45, 60].map(slideCountFor)).toEqual([3, 3, 6, 9, 12])
   })
 })

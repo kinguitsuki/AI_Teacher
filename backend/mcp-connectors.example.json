@@ -1,0 +1,13 @@
+{
+  "connectors": [
+    {
+      "id": "example-service",
+      "name": "（サービス名）",
+      "description": "利用者に見せる説明（120 字まで）",
+      "url": "https://mcp.example.com/mcp",
+      "auth_env": "EXAMPLE_MCP_TOKEN",
+      "search_tool": "search_lessons",
+      "query_argument": "query"
+    }
+  ]
+}

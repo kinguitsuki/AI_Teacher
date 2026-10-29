@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     video_cache_dir: str = ".cache/videos"
     mock_video_delay_seconds: float = 3.0  # モックでも「映像を準備中」の時間を再現する（テストでは 0）
 
+    # --- MCP 連携（外部の学習サービス） ---
+    # 接続先の定義ファイル（JSON）。運営者だけが置く。画面から接続先は増やせない。
+    # 未指定のとき、モックモードならデモの連携先（プロセス内）、本物のモードなら連携なし。
+    mcp_connectors_path: str | None = None
+
     # --- 教材 DB と検索（RAG） ---
     curriculum_db_path: str = ".cache/curriculum.sqlite3"
     curriculum_seed_path: str | None = None  # None なら同梱のサンプル教材。DB が空のときだけ投入する

@@ -1,4 +1,4 @@
-import type { AvatarSessionInfo, CurriculumSubject, LessonView, Media } from './types'
+import type { AvatarSessionInfo, CurriculumSubject, LessonView, McpConnector, McpItem, Media, Purpose } from './types'
 
 // 開発時は Vite のプロキシ経由（同一オリジン）で呼ぶ。本番は VITE_API_BASE_URL にバックエンドの URL を指定する。
 const BASE: string = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -48,12 +48,24 @@ export const api = {
     request<LessonView>('/api/lessons', { method: 'POST', body: JSON.stringify({ unit_id: unitId }) }),
 
   // オリジナルの授業: 授業シナリオ（PDF・テキスト）を送る。サーバーは保存せず、授業を作ったら捨てる
-  createOriginalLesson: (file: File, media: Media) => {
+  createOriginalLesson: (file: File, media: Media, minutes?: number, purpose: Purpose = 'lesson') => {
     const form = new FormData()
     form.append('file', file)
     form.append('media', media)
+    form.append('purpose', purpose)
+    if (minutes !== undefined) form.append('minutes', String(minutes))
     return request<LessonView>('/api/original-lessons', { method: 'POST', body: form })
   },
+
+  // MCP 連携: 連携先の一覧 → 教材の検索 → 見つかった教材（結果の ID）から授業。教材の本文は送らない
+  getMcpConnectors: () => request<McpConnector[]>('/api/mcp/connectors'),
+  searchMcp: (connectorId: string, query: string) =>
+    request<{ items: McpItem[] }>('/api/mcp/search', {
+      method: 'POST',
+      body: JSON.stringify({ connector_id: connectorId, query }),
+    }),
+  createMcpLesson: (itemId: string, media: Media, purpose: Purpose = 'lesson') =>
+    request<LessonView>('/api/mcp-lessons', { method: 'POST', body: JSON.stringify({ item_id: itemId, media, purpose }) }),
 
   getLesson: (id: string) => request<LessonView>(`/api/lessons/${id}`),
 
