@@ -149,7 +149,7 @@ async def create_mcp_lesson(body: McpLessonRequest, services: Deps) -> LessonVie
 @router.post("/original-lessons", status_code=status.HTTP_202_ACCEPTED, dependencies=Guarded)
 async def create_original_lesson(
     services: Deps,
-    file: Annotated[UploadFile, File(description="授業シナリオ（PDF または .txt / .md）")],
+    file: Annotated[UploadFile, File(description="授業シナリオ（PDF または .md）")],
     media: Annotated[Literal["video", "slides"], Form()] = "slides",
     minutes: Annotated[int | None, Form(ge=MIN_MINUTES, le=MAX_MINUTES, multiple_of=MINUTES_STEP)] = None,
     purpose: Annotated[Purpose, Form()] = "lesson",

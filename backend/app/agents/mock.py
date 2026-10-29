@@ -17,7 +17,7 @@ def _sentences(text: str) -> list[str]:
 def _scenario_slides(scenario: Scenario, limit: int = 6) -> list[Slide]:
     """モック: シナリオの段落（空行で区切る）1 つにつき、スライド 1 枚。段落が 1 つなら、文を 2 つずつに分ける。"""
     if scenario.text is None:
-        label = "PDF" if scenario.kind == "pdf" else "画像"
+        label = "PDF"
         return [
             Slide(
                 title=f"{label}を受け取りました",

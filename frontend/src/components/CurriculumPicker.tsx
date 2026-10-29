@@ -73,7 +73,7 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
               </button>
             )
           })}
-          {/* 学校・教育機関の授業シナリオ（PDF・テキスト）から作る授業。教材 DB を待たずに選べる */}
+          {/* 学校・教育機関の授業シナリオ（PDF・Markdown）から作る授業。教材 DB を待たずに選べる */}
           <button type="button" className="tile tile--original" onClick={() => chooseSubject(ORIGINAL)}>
             <span className="tile__icon">
               <SubjectIcon subject={ORIGINAL} />

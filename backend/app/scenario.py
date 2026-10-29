@@ -1,10 +1,10 @@
 """授業シナリオ（学校・教育機関が作った授業の台本）の受け取り。
 
-PDF と画像（写真・スキャン。学習指導案は、紙やスキャンのことが多い）は、このサーバーでは解析しない。
-確かめるのは「先頭の数バイトが PDF / PNG / JPEG / WebP か」と「大きさ」だけで、読み取りは Gemini の
-ネイティブの PDF・画像の読み取りに任せる。PDF や画像を解析するライブラリは、細工されたファイルによる
-長時間の処理・メモリ枯渇の脆弱性が頻繁に見つかっており、アップロードを受ける入口に置くのは危ないため。
-テキスト（.txt / .md）も受け付ける。こちらは自前で読めるので、API キーなしのモックでも試せる。
+受け付けるのは **PDF（.pdf）と Markdown（.md）だけ**。
+PDF は、このサーバーでは解析しない。確かめるのは「先頭の数バイトが PDF か」と「大きさ」だけで、読み取りは Gemini の
+ネイティブの PDF 読み取りに任せる。PDF を解析するライブラリは、細工されたファイルによる長時間の処理・メモリ枯渇の
+脆弱性が頻繁に見つかっており、アップロードを受ける入口に置くのは危ないため。
+Markdown は自前で読める（API キーなしのモックでも試せる）。画像（写真・スキャン）は受け付けない。紙の指導案や答案は、PDF にして渡す。
 
 どちらも保存しない（授業を作ったら、メモリからも捨てる）。
 """
@@ -17,6 +17,8 @@ from .guard import clean_text
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5MB。Gemini へ直接添付できる大きさにも収まる
 MAX_TEXT_CHARS = 20_000
+ACCEPTED_EXTENSIONS = (".pdf", ".md")
+KIND_MESSAGE = "PDF（.pdf）か Markdown（.md）のファイルを選んでください。"
 DEFAULT_NAME = "オリジナルの授業"
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -35,27 +37,17 @@ class ScenarioError(ValueError):
 class Scenario:
     name: str  # 授業の仮の題名（ファイル名から）。本当の題名は、授業ができたあとのもの
     text: str | None = None  # テキストのシナリオ
-    data: bytes | None = None  # PDF・画像（写真やスキャン）のシナリオ。解析せず、Gemini に添付して読ませる
-    mime: str | None = None  # data の種類（application/pdf・image/png など）
+    data: bytes | None = None  # PDF のシナリオ。解析せず、Gemini に添付して読ませる
+    mime: str | None = None  # data の種類（application/pdf）
 
     @property
     def kind(self) -> str:
-        if self.data is None:
-            return "text"
-        return "pdf" if self.mime == "application/pdf" else "image"
+        return "text" if self.data is None else "pdf"
 
 
-def _sniff(data: bytes) -> str | None:
-    """先頭のバイト列から、PDF・画像の種類を見分ける（中身を解析するのではなく、見出しの数バイトを見るだけ）。"""
-    if data.startswith(b"%PDF-"):
-        return "application/pdf"
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
+def _is_pdf(data: bytes) -> bool:
+    """先頭のバイト列が PDF か（中身を解析するのではなく、見出しの数バイトを見るだけ）。"""
+    return data.startswith(b"%PDF-")
 
 
 def scenario_name(filename: str | None) -> str:
@@ -69,13 +61,13 @@ def scenario_name(filename: str | None) -> str:
 
 def _decode(data: bytes) -> str:
     if b"\x00" in data:
-        raise ScenarioError("PDF か、テキスト（.txt / .md）のファイルを選んでください。", 415)
+        raise ScenarioError(KIND_MESSAGE, 415)
     for encoding in ("utf-8-sig", "cp932"):  # 日本語のテキストは、Shift_JIS 系で保存されていることも多い
         try:
             return data.decode(encoding)
         except UnicodeDecodeError:
             continue
-    raise ScenarioError("PDF か、テキスト（.txt / .md）のファイルを選んでください。", 415)
+    raise ScenarioError(KIND_MESSAGE, 415)
 
 
 def parse_upload(data: bytes, filename: str | None = None) -> Scenario:
@@ -85,10 +77,15 @@ def parse_upload(data: bytes, filename: str | None = None) -> Scenario:
     if len(data) > MAX_UPLOAD_BYTES:
         raise ScenarioError("ファイルが大きすぎます（5MB まで）。", 413)
 
+    # 拡張子は、受け付ける種類を絞る入口。種類の最終判定は中身で行い、名前と中身が食い違うものは受け付けない
+    extension = PureWindowsPath(PurePosixPath(filename or "").name).suffix.lower()
+    if extension not in ACCEPTED_EXTENSIONS:
+        raise ScenarioError(KIND_MESSAGE, 415)
     name = scenario_name(filename)
-    mime = _sniff(data)
-    if mime is not None:
-        return Scenario(name=name, data=data, mime=mime)
+    if _is_pdf(data) != (extension == ".pdf"):
+        raise ScenarioError(KIND_MESSAGE, 415)
+    if extension == ".pdf":
+        return Scenario(name=name, data=data, mime="application/pdf")
 
     text = _CONTROL.sub("", _decode(data).replace("\r\n", "\n").replace("\r", "\n"))
     text = _BLANK_LINES.sub("\n\n", text).strip()

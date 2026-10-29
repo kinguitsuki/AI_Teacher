@@ -37,11 +37,24 @@ export function SlideBoard({ title, slides, index, canNavigate, onIndex }: Props
       )}
 
       {slides.length > 0 && (
+        <div
+          className="board__progress"
+          role="progressbar"
+          aria-label="スライドの進み具合"
+          aria-valuemin={0}
+          aria-valuemax={slides.length}
+          aria-valuenow={Math.max(index + 1, 0)}
+        >
+          <span style={{ width: `${(Math.max(index + 1, 0) / slides.length) * 100}%` }} />
+        </div>
+      )}
+
+      {slides.length > 0 && (
         <div className="board__nav">
           <button type="button" disabled={!canNavigate || index < 0} onClick={() => onIndex(index - 1)}>
             ◀ 前へ
           </button>
-          <span>
+          <span className="board__count">
             {Math.max(index + 1, 0)} / {slides.length}
           </span>
           <button type="button" disabled={!canNavigate || index >= slides.length - 1} onClick={() => onIndex(index + 1)}>

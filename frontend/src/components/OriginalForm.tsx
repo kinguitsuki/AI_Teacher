@@ -11,7 +11,7 @@ interface Props {
   onSubmit: (original: { file: File; media: Media; minutes?: number; purpose: Purpose }) => void
 }
 
-/** オリジナルの授業。学校・教育機関が作った授業シナリオ（PDF・テキスト）を選ぶと、その流れどおりに授業を作る。 */
+/** オリジナルの授業。学校・教育機関が作った授業シナリオ（PDF・Markdown）を選ぶと、その流れどおりに授業を作る。 */
 export function OriginalForm({ busy, onBack, onSubmit }: Props) {
   const [file, setFile] = useState<File | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -44,12 +44,12 @@ export function OriginalForm({ busy, onBack, onSubmit }: Props) {
       <p className="muted">
         {purpose === 'lesson' ? (
           <>
-            学校や教育機関で作った<strong>授業シナリオ</strong>（学習指導案など。PDF・写真やスキャンの画像・テキスト）を選ぶと、
+            学校や教育機関で作った<strong>授業シナリオ</strong>（学習指導案など。PDF か Markdown）を選ぶと、
             先生がそのシナリオの流れどおりに授業をします。
           </>
         ) : (
           <>
-            <strong>答案・テストの結果・間違えた問題</strong>（学校のテストの写真やスキャン、学習サービスの間違いの一覧など。PDF・画像・テキスト）を選ぶと、
+            <strong>答案・テストの結果・間違えた問題</strong>（学校のテストをスキャンした PDF、学習サービスの間違いの一覧など。PDF か Markdown）を選ぶと、
             先生が読み取って弱点を分析し、{purpose === 'weakness' ? 'そこを補強する授業' : '弱点に合わせた対策テスト'}をつくります。
           </>
         )}
@@ -81,7 +81,7 @@ export function OriginalForm({ busy, onBack, onSubmit }: Props) {
           ) : (
             <>
               <strong>{purpose === 'lesson' ? '授業シナリオのファイルを選ぶ' : '答案・間違えた問題のファイルを選ぶ'}</strong>
-              <span className="dropzone__hint">PDF・画像（PNG / JPEG / WebP）・.txt・.md（5MB まで）。ここへドラッグしてもOK</span>
+              <span className="dropzone__hint">PDF（.pdf）か Markdown（.md）、5MB まで。ここへドラッグしてもOK。写真は、PDF にして選んでください</span>
             </>
           )}
         </label>
@@ -122,7 +122,7 @@ export function OriginalForm({ busy, onBack, onSubmit }: Props) {
       </div>
 
       <p className="muted picker__privacy">
-        ファイルは保存されません（授業を作ったら、サーバーのメモリからも捨てます）。PDF・画像の読み取りは Google の Gemini が行います。
+        ファイルは保存されません（授業を作ったら、サーバーのメモリからも捨てます）。PDF の読み取りは Google の Gemini が行います。
         {purpose === 'lesson'
           ? '個人情報や、公開できない内容を含むシナリオは、送らないでください。'
           : '答案には、氏名・学校名・学籍番号が含まれることがあります。送る前に、その部分を隠す（消す・塗りつぶす）ことをおすすめします。分析では、個人を特定する情報は書き写さないよう指示していますが、読み取りは Google の Gemini が行うため、必ず確認してください。'}

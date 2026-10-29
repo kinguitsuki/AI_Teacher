@@ -25,7 +25,7 @@ def _original(client, purpose=None):
     data = {"media": "slides"}
     if purpose:
         data["purpose"] = purpose
-    return client.post("/api/original-lessons", files={"file": ("答案.txt", ANSWER_SHEET.encode(), "text/plain")}, data=data)
+    return client.post("/api/original-lessons", files={"file": ("答案.md", ANSWER_SHEET.encode(), "text/plain")}, data=data)
 
 
 def test_user_message_marks_the_purpose_only_when_not_a_plain_lesson():

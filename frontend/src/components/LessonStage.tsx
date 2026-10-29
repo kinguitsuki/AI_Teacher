@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { useAvatar } from '../hooks/useAvatar'
 import type { Phase } from '../lessonFlow'
 import type { Media, Slide } from '../types'
+import { BrandMark } from './BrandMark'
 import { SlideBoard } from './SlideBoard'
 
 type Avatar = ReturnType<typeof useAvatar>
@@ -99,7 +100,7 @@ export function LessonStage({
 
   return (
     <section
-      className={'stage' + (isSlides ? ' stage--slides' : '')}
+      className={'stage' + (isSlides ? ' stage--slides' : ' stage--video')}
       aria-label="授業"
       // スライドと先生の幅の比（fr）。CSS の grid-template-columns が使う
       style={{ '--screen-fr': `${screenShare}fr`, '--teacher-fr': `${100 - screenShare}fr` } as React.CSSProperties}
@@ -116,13 +117,21 @@ export function LessonStage({
           />
         )}
 
-        {/* 先生（HeyGen のアバター。使えないときはイラスト） */}
-        <video ref={avatar.videoRef} className="stage__avatar" autoPlay playsInline hidden={showLessonVideo || mode !== 'heygen'} />
-        {!showLessonVideo && mode !== 'heygen' && (
-          <div className={'teacher' + (speaking ? ' teacher--speaking' : '')} aria-hidden="true">
-            <span>先生</span>
-          </div>
-        )}
+        {/* 先生（HeyGen のアバター。使えないときはイラスト）と、先生が話している内容の字幕（先生の真下） */}
+        <div className="stage__teacher">
+          <video ref={avatar.videoRef} className="stage__avatar" autoPlay playsInline hidden={showLessonVideo || mode !== 'heygen'} />
+          {!showLessonVideo && mode !== 'heygen' && (
+            <div className={'teacher' + (speaking ? ' teacher--speaking' : '')} aria-hidden="true">
+              <BrandMark className="teacher__icon" />
+              <span>先生</span>
+            </div>
+          )}
+          {!showLessonVideo && caption && (
+            <p className="stage__caption" aria-live="polite">
+              {caption}
+            </p>
+          )}
+        </div>
 
         {/* 授業の映像（先生と入れ替わる） */}
         {videoSrc && (
@@ -164,11 +173,6 @@ export function LessonStage({
 
       {/* 画面の下: 字幕・状態・操作 */}
       <div className="stage__bottom">
-        {!showLessonVideo && caption && (
-          <p className="stage__caption" aria-live="polite">
-            {caption}
-          </p>
-        )}
         <p role="status" className="stage__status">
           {STATUS_TEXT[phase]}
         </p>

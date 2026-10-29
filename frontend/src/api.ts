@@ -47,7 +47,7 @@ export const api = {
   createLesson: (unitId: string) =>
     request<LessonView>('/api/lessons', { method: 'POST', body: JSON.stringify({ unit_id: unitId }) }),
 
-  // オリジナルの授業: 授業シナリオ（PDF・テキスト）を送る。サーバーは保存せず、授業を作ったら捨てる
+  // オリジナルの授業: 授業シナリオ（PDF・Markdown）を送る。サーバーは保存せず、授業を作ったら捨てる
   createOriginalLesson: (file: File, media: Media, minutes?: number, purpose: Purpose = 'lesson') => {
     const form = new FormData()
     form.append('file', file)
