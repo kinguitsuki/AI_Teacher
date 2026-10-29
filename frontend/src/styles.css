@@ -301,6 +301,46 @@ button.primary {
   display: block;
   font-size: 0.85rem;
 }
+/* MCP 連携: 教材の検索欄 */
+.mcp-search {
+  display: grid;
+  gap: 6px;
+}
+.mcp-search label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.mcp-search__row {
+  display: flex;
+  gap: 8px;
+}
+.mcp-search__row input {
+  flex: 1;
+}
+/* オリジナルの授業: 授業の長さ（スライダー） */
+.length {
+  display: grid;
+  gap: 4px;
+}
+.length label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.length input[type='range'] {
+  width: 100%;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.length__scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.length__hint {
+  font-size: 0.85rem;
+  margin: 0;
+}
 .picker__privacy {
   font-size: 0.85rem;
   margin: 0;

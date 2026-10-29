@@ -18,6 +18,8 @@ from .agents.teacher import AdkChatResponder, AdkLessonPlanner, ChatResponder, L
 from .config import Settings, export_google_credentials, get_settings
 from .curriculum import CurriculumStore, Embedder, GeminiEmbedder, Retriever
 from .lessons import LessonStore
+from .mcp_demo import build_demo_hub
+from .mcp_sources import McpHub, build_hub, load_connectors
 from .routes import Services, router
 from .scenario import MAX_UPLOAD_BYTES
 from .security import RateLimiter
@@ -33,6 +35,7 @@ def build_services(
     video_generator: VideoGenerator | None = None,
     cache: VideoCache | None = None,
     embedder: Embedder | None = None,
+    mcp: McpHub | None = None,
 ) -> Services:
     """モックか本物かをここで決める。各引数を渡すと、その部分だけを上書きできる（テスト用）。"""
     curriculum = CurriculumStore(settings.curriculum_db_path)
@@ -71,7 +74,12 @@ def build_services(
         max_videos_per_day=settings.max_videos_per_day,
         mock=settings.use_mock,
     )
-    return Services(settings=settings, store=store, responder=responder, curriculum=curriculum)
+    if mcp is None:
+        if settings.mcp_connectors_path:
+            mcp = build_hub(load_connectors(settings.mcp_connectors_path))
+        else:
+            mcp = build_demo_hub() if settings.use_mock else McpHub({})  # 本物のモードで設定が無ければ、連携なし
+    return Services(settings=settings, store=store, responder=responder, curriculum=curriculum, mcp=mcp)
 
 
 def create_app(settings: Settings | None = None, **overrides) -> FastAPI:

@@ -107,8 +107,8 @@ class FakeEmbedder:
 class UniquePromptPlanner(MockLessonPlanner):
     """題材ごとに動画プロンプトが変わる（= キャッシュにヒットしない）プランナー。"""
 
-    async def plan(self, *, lesson_id, topic, grade, materials=(), media="video", scenario=None):
-        lesson, sources = await super().plan(lesson_id=lesson_id, topic=topic, grade=grade, materials=materials, media=media, scenario=scenario)
+    async def plan(self, *, lesson_id, topic, grade, materials=(), media="video", scenario=None, minutes=None, purpose="lesson"):
+        lesson, sources = await super().plan(lesson_id=lesson_id, topic=topic, grade=grade, materials=materials, media=media, scenario=scenario, minutes=minutes, purpose=purpose)
         return lesson.model_copy(update={"video_prompt_en": f"A scene about {topic}."}), sources
 
 

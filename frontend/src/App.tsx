@@ -166,7 +166,9 @@ export default function App() {
       const created =
         'unitId' in request
           ? await api.createLesson(request.unitId)
-          : await api.createOriginalLesson(request.original.file, request.original.media)
+          : 'mcp' in request
+            ? await api.createMcpLesson(request.mcp.itemId, request.mcp.media, request.mcp.purpose)
+            : await api.createOriginalLesson(request.original.file, request.original.media, request.original.minutes, request.original.purpose)
       lessonId.current = created.id
       setView(created)
       poll.start(created.id)

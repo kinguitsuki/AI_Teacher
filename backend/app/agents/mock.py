@@ -5,6 +5,7 @@
 
 from collections.abc import Sequence
 
+from ..lesson_rules import slide_limit
 from ..scenario import Scenario
 from ..schemas import Lesson, QuizItem, Slide, Source
 
@@ -13,7 +14,7 @@ def _sentences(text: str) -> list[str]:
     return [s.strip() for s in text.replace("\n", "。").split("。") if s.strip()]
 
 
-def _scenario_slides(scenario: Scenario) -> list[Slide]:
+def _scenario_slides(scenario: Scenario, limit: int = 6) -> list[Slide]:
     """モック: シナリオの段落（空行で区切る）1 つにつき、スライド 1 枚。段落が 1 つなら、文を 2 つずつに分ける。"""
     if scenario.text is None:
         label = "PDF" if scenario.kind == "pdf" else "画像"
@@ -33,7 +34,7 @@ def _scenario_slides(scenario: Scenario) -> list[Slide]:
         s = _sentences(blocks[0])
         blocks = ["。".join(s[i : i + 2]) + "。" for i in range(0, len(s), 2)] or blocks
     slides = []
-    for i, block in enumerate(blocks[:6], 1):  # 授業のスライドは最大 6 枚（sanitize_lesson と同じ）
+    for i, block in enumerate(blocks[:limit], 1):  # 授業のスライドの上限（sanitize_lesson と同じ）
         lines = [ln.strip() for ln in block.split("\n") if ln.strip()]
         has_heading = len(lines) > 1 and len(lines[0]) <= 20
         body = "\n".join(lines[1:]) if has_heading else block
@@ -47,6 +48,19 @@ def _scenario_slides(scenario: Scenario) -> list[Slide]:
     return slides
 
 
+def _mock_quiz(count: int) -> list[QuizItem]:
+    """モック: 弱点の補強・対策テスト用に、決まった形の問題を並べる（本物は、弱点に合わせた新しい問題を作る）。"""
+    return [
+        QuizItem(
+            question=f"（モック）対策問題 {i}: 間違えたところを見直すとき、最初にすることはどれ？",
+            choices=["どこで間違えたかを確かめる", "答えだけ覚える", "見ないことにする"],
+            answer_index=0,
+            explanation="間違いの原因を見つけることが、弱点を直す近道です。",
+        )
+        for i in range(1, count + 1)
+    ]
+
+
 class MockLessonPlanner:
     async def plan(
         self,
@@ -57,6 +71,8 @@ class MockLessonPlanner:
         materials: Sequence[str] = (),
         media: str = "video",
         scenario: Scenario | None = None,
+        minutes: int | None = None,
+        purpose: str = "lesson",
     ) -> tuple[Lesson, list[Source]]:
         # 検索した教材の先頭を、解説に取り込む（RAG の結果が授業に反映されることを、モックでも見せる）
         from_materials = f"教材によると、{materials[0]}" if materials else ""
@@ -76,7 +92,7 @@ class MockLessonPlanner:
         )
         if scenario is not None:
             # オリジナルの授業: シナリオの流れに沿って作る（動画の授業でも、先生の解説はシナリオの内容にする）
-            scenario_slides = _scenario_slides(scenario)
+            scenario_slides = _scenario_slides(scenario, slide_limit(minutes))
             if media == "slides":
                 slides = scenario_slides
             from_materials = f"シナリオによると、{scenario_slides[0].narration}"
@@ -89,7 +105,9 @@ class MockLessonPlanner:
                 "これはモックの授業です。API キーを設定すると、Gemini が本物の授業を作ります。"
             ),
             key_points=["まず予想を立てる", "結果をよく観察する", "理由を言葉にして確かめる"],
-            quiz=[
+            quiz=_mock_quiz({"weakness": 4, "practice": 8}[purpose])
+            if purpose != "lesson"
+            else [
                 QuizItem(
                     question="科学的に調べるとき、最初にすることはどれ？",
                     choices=["予想を立てる", "結果を決めつける", "何もしない"],

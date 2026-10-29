@@ -39,6 +39,8 @@ class LessonPlanner(Protocol):
         materials: Sequence[str] = (),
         media: str = "video",
         scenario: Scenario | None = None,
+        minutes: int | None = None,
+        purpose: str = "lesson",
     ) -> tuple[Lesson, list[Source]]: ...
 
 
@@ -88,6 +90,8 @@ class AdkLessonPlanner:
         materials: Sequence[str] = (),
         media: str = "video",
         scenario: Scenario | None = None,
+        minutes: int | None = None,
+        purpose: str = "lesson",
     ) -> tuple[Lesson, list[Source]]:
         # PDF・画像のシナリオは、解析せずに Gemini へそのまま添付する。授業設計のセッションは、終わったら消す
         # （教員の資料を、メモリに残さない）
@@ -95,7 +99,7 @@ class AdkLessonPlanner:
         try:
             result = await self._runtime.ask(
                 session_id=lesson_id,
-                text=user_message(topic, grade, materials, media, scenario),
+                text=user_message(topic, grade, materials, media, scenario, minutes, purpose),
                 timeout=self._timeout,
                 attachments=attachments,
                 forget=True,
