@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { GRADES, countByGrade, filterUnits, unitsOf, type GradeFilter } from '../curriculum'
-import { SUBJECTS, type CurriculumSubject } from '../types'
+import { SUBJECTS, type CurriculumSubject, type Media } from '../types'
+import { OriginalForm } from './OriginalForm'
 import { SubjectIcon } from './SubjectIcon'
+
+/** 授業の始め方: 教材 DB の単元を選ぶ / 学校・教育機関の授業シナリオ（ファイル）から作る */
+export type StartRequest = { unitId: string } | { original: { file: File; media: Media } }
+
+export const ORIGINAL = 'オリジナル' // 教科ではなく、授業シナリオから作る授業
 
 interface Props {
   busy: boolean
-  onSubmit: (unitId: string) => void
+  onSubmit: (request: StartRequest) => void
 }
 
 /**
@@ -65,7 +71,24 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
               </button>
             )
           })}
+          {/* 学校・教育機関の授業シナリオ（PDF・テキスト）から作る授業。教材 DB を待たずに選べる */}
+          <button type="button" className="tile tile--original" onClick={() => chooseSubject(ORIGINAL)}>
+            <span className="tile__icon">
+              <SubjectIcon subject={ORIGINAL} />
+            </span>
+            <span className="tile__name">{ORIGINAL}</span>
+            <span className="tile__count">指導案から授業</span>
+          </button>
         </div>
+      </section>
+    )
+  }
+
+  // ①' オリジナル: 授業シナリオのファイルを選ぶ
+  if (subject === ORIGINAL) {
+    return (
+      <section className="card picker" aria-label="オリジナルの授業">
+        <OriginalForm busy={busy} onBack={() => chooseSubject(null)} onSubmit={(original) => onSubmit({ original })} />
       </section>
     )
   }
@@ -129,7 +152,7 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
       </ul>
 
       <div className="picker__actions">
-        <button type="button" className="primary" disabled={busy || !selected} onClick={() => selected && onSubmit(selected.id)}>
+        <button type="button" className="primary" disabled={busy || !selected} onClick={() => selected && onSubmit({ unitId: selected.id })}>
           {busy ? '準備中…' : selected ? `「${selected.title}」の授業を始める` : '単元を選んでください'}
         </button>
       </div>

@@ -17,10 +17,13 @@ from .agents.teacher import LessonPlanner
 from .curriculum import Retriever, Unit
 from .guard import looks_unsafe
 from .lesson_rules import LessonRejected, attach_slide_images, build_video_prompt, sanitize_lesson
+from .scenario import Scenario
 from .schemas import Lesson, LessonView, Source
 from .services.video import VideoCache, VideoGenerationError, VideoGenerator
 
 log = logging.getLogger("ai_teacher.lessons")
+
+ORIGINAL_SUBJECT = "オリジナル"  # 教材 DB の教科ではなく、授業シナリオから作った授業の印
 
 REFUSAL_MESSAGE = "ごめんなさい、そのテーマは授業として扱えません。別のテーマを試してみてください。"
 FAILURE_MESSAGE = "授業の準備中に問題が起きました。もう一度お試しください。"
@@ -34,6 +37,7 @@ class LessonRecord:
     subject: str = ""
     media: str = "video"
     unit: Unit | None = None
+    scenario: Scenario | None = None  # オリジナルの授業のシナリオ。授業を作り終えたら、メモリから捨てる
     references: list[str] = field(default_factory=list)
     status: str = "planning"
     video_status: str = "pending"
@@ -80,6 +84,9 @@ class LessonStore:
             media=unit.media,
             unit=unit,
         )
+        return self._start(record)
+
+    def _start(self, record: LessonRecord) -> LessonRecord:
         self._records[record.id] = record
         while len(self._records) > self._max_stored:
             self._records.popitem(last=False)
@@ -87,6 +94,18 @@ class LessonStore:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return record
+
+    def create_original(self, scenario: Scenario, media: str) -> LessonRecord:
+        """オリジナルの授業。教材 DB の単元ではなく、学校や教育機関が作った授業シナリオ（PDF・テキスト）から作る。"""
+        record = LessonRecord(
+            id=uuid.uuid4().hex,
+            topic=scenario.name,
+            grade="",  # シナリオが決める。画面には出さない
+            subject=ORIGINAL_SUBJECT,
+            media=media,
+            scenario=scenario,
+        )
+        return self._start(record)
 
     def get(self, lesson_id: str) -> LessonRecord | None:
         return self._records.get(lesson_id)
@@ -111,18 +130,20 @@ class LessonStore:
     # ---- 内部処理 ----
     async def _run(self, record: LessonRecord) -> None:
         try:
-            if looks_unsafe(record.topic):
+            scenario = record.scenario
+            if looks_unsafe(record.topic) or (scenario is not None and scenario.text and looks_unsafe(scenario.text)):
                 return self._refuse(record, REFUSAL_MESSAGE)
 
-            # RAG: 選んだ単元に関係する教材を検索し、授業づくりの入力に添える
+            # RAG: 選んだ単元に関係する教材を検索し、授業づくりの入力に添える（オリジナルの授業は、シナリオが設計図）
             chunks = await self._retriever.retrieve(record.unit) if record.unit else []
             record.references = list(dict.fromkeys(c.unit_title for c in chunks))
             lesson, sources = await self._planner.plan(
                 lesson_id=record.id,
                 topic=record.topic,
-                grade=record.grade,
+                grade=record.grade or "指定なし",
                 materials=[c.text for c in chunks],
                 media=record.media,
+                scenario=scenario,
             )
             lesson = sanitize_lesson(lesson, record.media)
             if not lesson.allowed:
@@ -141,6 +162,8 @@ class LessonStore:
         except Exception:
             log.exception("lesson pipeline failed")  # 詳細はサーバーログだけに残す
             record.status, record.message = "failed", FAILURE_MESSAGE
+        finally:
+            record.scenario = None  # 教員の資料（PDF・テキスト）は、授業を作り終えたら、メモリから捨てる
 
     @staticmethod
     def _refuse(record: LessonRecord, message: str) -> None:

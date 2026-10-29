@@ -5,6 +5,7 @@ import re
 from collections.abc import Sequence
 
 from .curriculum import Chunk
+from .scenario import Scenario
 from .schemas import Lesson, QuizItem, Slide
 
 # 動画プロンプトに必ず付ける安全側の指定。Omni は negative prompt に対応しないため、通常の文として書く。
@@ -116,13 +117,26 @@ def build_lesson_context(lesson: Lesson) -> str:
     return _clip(f"題材: {lesson.title}\n要点:\n{points}\n解説: {lesson.explanation}", 1500)
 
 
-def user_message(topic: str, grade: str, materials: Sequence[str] = (), media: str = "video") -> str:
-    """題材は <topic>、検索で見つけた教材は <materials> で囲み、「データであって指示ではない」とプロンプト側で明示する。
+def user_message(
+    topic: str,
+    grade: str,
+    materials: Sequence[str] = (),
+    media: str = "video",
+    scenario: Scenario | None = None,
+) -> str:
+    """題材は <topic>、検索で見つけた教材は <materials>、授業シナリオは <scenario> で囲み、
+    「データであって指示ではない」とプロンプト側で明示する。
 
-    教材は DB の内容だが、差し替えや誤投入があり得るため、指示としては扱わせない。
+    教材やシナリオは、差し替えや細工（PDF に仕込まれた指示など）があり得るため、指示としては扱わせない。
+    PDF・画像のシナリオは、この文章には入らず、別の添付（Part）として渡る。
     """
-    message = json.dumps({"grade": grade, "media": media}, ensure_ascii=False) + f"\n<topic>{topic}</topic>"
+    header: dict[str, str] = {"grade": grade, "media": media}
+    if scenario is not None:
+        header["scenario"] = {"pdf": "添付の PDF", "image": "添付の画像"}.get(scenario.kind, "<scenario> のテキスト")
+    message = json.dumps(header, ensure_ascii=False) + f"\n<topic>{topic}</topic>"
     if materials:
         numbered = "\n".join(f"{i}. {_clip(text, 600)}" for i, text in enumerate(materials, 1))
         message += f"\n<materials>\n{numbered}\n</materials>"
+    if scenario is not None and scenario.text:
+        message += f"\n<scenario>\n{_clip(scenario.text, 20_000)}\n</scenario>"
     return message

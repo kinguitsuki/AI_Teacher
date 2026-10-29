@@ -1,5 +1,10 @@
 import { useCallback, useRef, useState } from 'react'
 import { ApiError, api, setAccessCode } from './api'
+import { AskBar, type MicState } from './components/AskBar'
+import { SettingsDialog } from './components/SettingsDialog'
+import type { StartRequest } from './components/CurriculumPicker'
+import { useSpeechInput } from './hooks/useSpeechInput'
+import { loadSettings, saveSettings, type Settings } from './settings'
 import { DialoguePanel, type ChatMessage } from './components/DialoguePanel'
 import { LessonNotes } from './components/LessonNotes'
 import { LessonStage } from './components/LessonStage'
@@ -23,6 +28,9 @@ export default function App() {
   const [quizOpen, setQuizOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
   const [seenCount, setSeenCount] = useState(0) // 会話パネルを最後に見た時点のメッセージ数
+  const [settings, setSettings] = useState<Settings>(() => loadSettings())
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [lastReply, setLastReply] = useState<string | null>(null) // 先生の最新の返答（質問欄の上に出す）
   const [slideIndex, setSlideIndex] = useState(-1) // 資料の授業で、いま出しているスライド（-1 は、はじめの画面）
   const [error, setError] = useState<string | null>(null)
 
@@ -86,10 +94,13 @@ export default function App() {
       stopTalking() // 生徒が話しかけたら、先生は話（スライドの説明も）を止めて聞く
       setMessages((m) => [...m, { role: 'student', text: message }])
       try {
+        setLastReply(null)
         const { reply } = await api.chat(id, message)
+        setLastReply(reply)
         void speak(reply)
       } catch (e) {
         setMessages((m) => [...m, { role: 'teacher', text: errorText(e) }])
+        setLastReply(errorText(e))
       } finally {
         chatBusyRef.current = false
         setChatBusy(false)
@@ -100,6 +111,18 @@ export default function App() {
 
   const avatar = useAvatar(askTeacher)
   avatarRef.current = avatar
+
+  // 声での質問。HeyGen に接続しているときは、アバターのマイク（常時）を使う。それ以外は、ブラウザの音声認識
+  const speech = useSpeechInput(
+    useCallback((text: string) => void askTeacher(text), [askTeacher]),
+    stopTalking,
+  )
+  const mic: MicState | null =
+    avatar.mode === 'heygen'
+      ? { kind: 'heygen', active: !avatar.muted, interim: '', error: null, onToggle: () => void avatar.toggleMute() }
+      : speech.supported
+        ? { kind: 'browser', active: speech.listening, interim: speech.interim, error: speech.error, onToggle: speech.toggle }
+        : null
 
   const onSnapshot = useCallback(
     (latest: LessonView) => {
@@ -117,6 +140,7 @@ export default function App() {
     lessonId.current = null
     setView(null)
     setSlideIndex(-1)
+    setLastReply(null)
     setMessages([])
     setCaption(null)
     setQuizOpen(false)
@@ -132,14 +156,17 @@ export default function App() {
   }
   const unread = chatOpen ? 0 : Math.max(0, messages.length - seenCount)
 
-  const startLesson = async (unitId: string) => {
+  const startLesson = async (request: StartRequest) => {
     setError(null)
     resetLesson()
     send({ type: 'start' })
     setSubmitting(true)
     void avatar.connect() // 未接続ならここで接続する（授業の設計と並行して進める）
     try {
-      const created = await api.createLesson(unitId)
+      const created =
+        'unitId' in request
+          ? await api.createLesson(request.unitId)
+          : await api.createOriginalLesson(request.original.file, request.original.media)
       lessonId.current = created.id
       setView(created)
       poll.start(created.id)
@@ -179,6 +206,9 @@ export default function App() {
 
       {home ? (
         <>
+          <button type="button" className="home__settings" onClick={() => setSettingsOpen(true)}>
+            設定
+          </button>
           <header className="home__header">
             <h1>AI 先生</h1>
             <p className="muted">教科と単元を選ぶと、アバターの先生が授業をして、実験や歴史の場面を映像で見せてくれます。</p>
@@ -209,7 +239,7 @@ export default function App() {
             caption={caption}
             canQuiz={canQuiz}
             heading={{
-              label: view?.subject ? `${view.subject}・${view.grade}` : '今日の授業',
+              label: view?.subject ? [view.subject, view.grade].filter(Boolean).join('・') : '今日の授業',
               title: lesson?.title ?? view?.topic ?? '…',
             }}
             media={view?.media ?? 'video'}
@@ -220,17 +250,25 @@ export default function App() {
             onOpenQuiz={openQuiz}
             onStop={stopTalking}
             onExit={resetLesson}
+            screenShare={settings.screenShare}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
 
+          {/* パネルを開かなくても質問できる欄（パネルを開いている間は、パネルの中の入力欄を使う） */}
           {!chatOpen && (
-            <button type="button" className="chat-fab" aria-controls="dialogue-panel" aria-expanded={false} onClick={toggleChat}>
-              会話を見る
-              {unread > 0 && (
-                <span className="count" aria-label={`未読 ${unread} 件`}>
-                  {unread}
-                </span>
-              )}
-            </button>
+            <AskBar
+              enabled={!!lesson}
+              busy={chatBusy}
+              reply={lastReply}
+              unread={unread}
+              mic={mic}
+              onSend={(text) => void askTeacher(text)}
+              onDismissReply={() => {
+                setLastReply(null)
+                speech.clearError()
+              }}
+              onOpenChat={toggleChat}
+            />
           )}
 
           {/* 閉じていても外さず hidden にする（入力途中の文字を失わないため） */}
@@ -259,6 +297,16 @@ export default function App() {
           />
         </>
       )}
+
+      <SettingsDialog
+        open={settingsOpen}
+        settings={settings}
+        onChange={(next) => {
+          setSettings(next)
+          saveSettings(next)
+        }}
+        onClose={() => setSettingsOpen(false)}
+      />
     </main>
   )
 }

@@ -39,5 +39,10 @@ Google AI Challenge（締切 2026-11-30）応募作。HeyGen のアバター先�
 - **動画にするかは単元の `media`（DB）が決める。** `video` だけ Omni を呼ぶ。`slides` は動画を作らず、スライド（`Lesson.slides`）を先生が 1 枚ずつ説明する。
   スライドの画像はモデルに URL を作らせない（`material_no` から `attach_slide_images` が DB の画像を付ける）。画像は `/api/images/{name}` で配信（ファイル名を厳格に制限）。
   進行は `lessonFlow` の `explain` フラグで、App がスライド送り（`narrateSlides`）に切り替える。生徒が話しかけたら `stopTalking` で説明を止める。
+- **オリジナルの授業**（`POST /api/original-lessons`・`backend/app/scenario.py`）: 授業シナリオ（PDF/.txt/.md）から授業を作る。
+  **PDF はサーバーで解析しない**（pypdf 等は DoS 系の脆弱性が頻発。`docs/security-baseline.md` §7）。Gemini に添付して読ませる。ファイルは保存せず、
+  作り終えたらメモリ・ADK セッション（`forget=True`）から捨てる。大きさは `UploadLimitMiddleware` が受け取りの途中で打ち切る（nginx は 6MB）。
+- 声での質問: HeyGen 接続中はアバターのマイク、それ以外は `speechInput.ts`（Web Speech API・1 回ずつ。常時聞かない＝先生の声を拾わない）。
+  スライドと先生の幅の比は `settings.ts`（localStorage）→ `LessonStage` が CSS 変数 `--screen-fr` / `--teacher-fr` で渡す。
 - モックモードでも動画をキャッシュへ書く。Docker は読み取り専用なので、`/app/.cache` の tmpfs に `mode=1777` が必要（非 root が書けない）。
 - モック映像 `backend/app/assets/mock_lesson.mp4` は、Edge の MediaRecorder で作った差し替え可能なダミー。

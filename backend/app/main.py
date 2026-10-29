@@ -8,8 +8,9 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .agents.mock import MockChatResponder, MockLessonPlanner
@@ -18,6 +19,7 @@ from .config import Settings, export_google_credentials, get_settings
 from .curriculum import CurriculumStore, Embedder, GeminiEmbedder, Retriever
 from .lessons import LessonStore
 from .routes import Services, router
+from .scenario import MAX_UPLOAD_BYTES
 from .security import RateLimiter
 from .services.video import MockVideoGenerator, OmniVideoGenerator, VideoCache, VideoGenerator
 
@@ -93,6 +95,8 @@ def create_app(settings: Settings | None = None, **overrides) -> FastAPI:
 
     # 外側から順に: Host 検証 -> CORS -> セキュリティヘッダー
     app.add_middleware(SecurityHeadersMiddleware)
+    # multipart の枠（境界・項目名）の分を見込んで、ファイルの上限より少し大きく取る
+    app.add_middleware(UploadLimitMiddleware, max_bytes=MAX_UPLOAD_BYTES + 64 * 1024)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.origins,  # ワイルドカードは使わない
@@ -104,6 +108,44 @@ def create_app(settings: Settings | None = None, **overrides) -> FastAPI:
 
     app.include_router(router)
     return app
+
+
+class UploadLimitMiddleware:
+    """授業シナリオのアップロードだけ、受け取る大きさを制限する（純 ASGI 実装）。認可の判断はここでは行わない。
+
+    ルートの処理が始まる前に、multipart の解析（一時ファイルへの書き出し）が先に進むため、
+    ここで「宣言された大きさ」と「実際に受け取った大きさ」の両方を見て、超えたら打ち切る。
+    """
+
+    PATH = "/api/original-lessons"
+
+    def __init__(self, app, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] != self.PATH:
+            await self.app(scope, receive, send)
+            return
+
+        too_large = HTTPException(413, "ファイルが大きすぎます（5MB まで）。")
+        declared = dict(scope["headers"]).get(b"content-length", b"")
+        if declared.isdigit() and int(declared) > self.max_bytes:
+            await JSONResponse({"detail": too_large.detail}, status_code=413)(scope, receive, send)
+            return
+
+        received = 0
+
+        async def limited_receive():
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    raise too_large  # HTTPException は FastAPI がそのまま 413 にする
+            return message
+
+        await self.app(scope, limited_receive, send)
 
 
 class SecurityHeadersMiddleware:
