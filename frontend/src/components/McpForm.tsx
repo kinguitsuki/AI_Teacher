@@ -72,7 +72,7 @@ export function McpForm({ busy, onBack, onSubmit }: Props) {
           <span className="tile__icon">
             <SubjectIcon subject="MCP連携" />
           </span>
-          <h2>MCP連携の授業</h2>
+          <h1>学習サービスとつなぐ</h1>
         </div>
         <button type="button" disabled={busy} onClick={onBack}>
           ← 教科を選びなおす
@@ -98,13 +98,12 @@ export function McpForm({ busy, onBack, onSubmit }: Props) {
 
       {connectors && connectors.length > 0 && (
         <>
-          <ul className="units" role="radiogroup" aria-label="連携先の学習サービス">
+          <ul className="units" aria-label="連携先の学習サービス">
             {connectors.map((c) => (
               <li key={c.id}>
                 <button
                   type="button"
-                  role="radio"
-                  aria-checked={c.id === connectorId}
+                  aria-pressed={c.id === connectorId}
                   className={'unit' + (c.id === connectorId ? ' unit--on' : '')}
                   disabled={busy}
                   onClick={() => chooseConnector(c.id)}
@@ -144,13 +143,12 @@ export function McpForm({ busy, onBack, onSubmit }: Props) {
 
           {items && items.length === 0 && <p className="muted">その言葉に合う教材は見つかりませんでした。別の言葉で試してください。</p>}
           {items && items.length > 0 && (
-            <ul className="units" role="radiogroup" aria-label="見つかった教材">
+            <ul className="units" aria-label="見つかった教材">
               {items.map((item) => (
                 <li key={item.id}>
                   <button
                     type="button"
-                    role="radio"
-                    aria-checked={item.id === itemId}
+                    aria-pressed={item.id === itemId}
                     className={'unit' + (item.id === itemId ? ' unit--on' : '')}
                     disabled={busy}
                     onClick={() => setItemId(item.id)}

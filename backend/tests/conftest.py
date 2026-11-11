@@ -38,6 +38,18 @@ def settings() -> Settings:
     return make_settings()
 
 
+@pytest.fixture(autouse=True)
+def explicit_configured_runtime(monkeypatch):
+    """Existing API tests exercise the injected services, now selected by production mode."""
+    original = TestClient.__init__
+
+    def init(self, *args, **kwargs):
+        kwargs["headers"] = {"X-Runtime-Mode": "production", **kwargs.get("headers", {})}
+        original(self, *args, **kwargs)
+
+    monkeypatch.setattr(TestClient, "__init__", init)
+
+
 @pytest.fixture
 def client(settings):
     # with を使うのは、リクエストをまたいでバックグラウンドの授業生成タスクを生かすため

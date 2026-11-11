@@ -1,10 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { GRADES, countByGrade, filterUnits, unitsOf, type GradeFilter } from '../curriculum'
 import { SUBJECTS, type CurriculumSubject, type Media, type Purpose } from '../types'
 import { McpForm } from './McpForm'
 import { OriginalForm } from './OriginalForm'
 import { SubjectIcon } from './SubjectIcon'
+import { LearningIntro } from './LearningIntro'
+import { UiIcon } from './UiIcon'
+
+const SUBJECT_COPY: Record<string, { label: string; description: string; color: string }> = {
+  国語: { label: 'JAPANESE', description: 'ことばの力を育てよう', color: 'rose' },
+  数学: { label: 'MATHEMATICS', description: '考える楽しさを見つけよう', color: 'blue' },
+  理科: { label: 'SCIENCE', description: '身のまわりの不思議を探ろう', color: 'green' },
+  社会: { label: 'SOCIAL STUDIES', description: '世界とつながる学びを', color: 'amber' },
+  英語: { label: 'ENGLISH', description: '新しいことばで世界を広げよう', color: 'violet' },
+}
 
 /** 授業の始め方: 教材 DB の単元を選ぶ / 学校・教育機関の授業シナリオ（ファイル）から作る / MCP 連携先の教材から作る */
 export type StartRequest = { unitId: string } | { original: { file: File; media: Media; minutes?: number; purpose: Purpose } } | { mcp: { itemId: string; media: Media; purpose: Purpose } }
@@ -29,6 +39,14 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
   const [grade, setGrade] = useState<GradeFilter>('すべて')
   const [unitId, setUnitId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const sectionRef = useRef<HTMLElement>(null)
+  const didNavigate = useRef(false)
+
+  useEffect(() => {
+    if (!didNavigate.current) return
+    sectionRef.current?.focus({ preventScroll: true })
+    sectionRef.current?.scrollIntoView({ block: 'start' })
+  }, [subject])
 
   const load = () => {
     setLoadFailed(false)
@@ -40,6 +58,7 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
   useEffect(load, [])
 
   const chooseSubject = (next: string | null) => {
+    didNavigate.current = true
     setSubject(next)
     setGrade('すべて')
     setUnitId(null)
@@ -58,48 +77,53 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
   // ① 教科を選ぶ
   if (subject === null) {
     return (
-      <section className="card picker" aria-label="授業の選択">
-        <h2>どの教科を学ぶ？</h2>
+      <>
+      <LearningIntro />
+      <section id="curriculum" ref={sectionRef} tabIndex={-1} className="picker picker--subjects" aria-label="授業の選択">
+        <div className="section-heading"><div><p className="eyebrow">LET'S LEARN</p><h2>今日は、何を学ぼう？</h2><p className="muted">気になる教科を選んで、学びの一歩を。</p></div><span className="section-heading__meta">5教科から選べます</span></div>
         {error}
-        {!subjects && !loadFailed && <p className="muted" role="status">読み込み中…</p>}
+        {!subjects && !loadFailed && <p className="muted" role="status"><span className="spinner" aria-hidden="true" /> 教材を読み込んでいます…</p>}
         <div className="tiles" role="group" aria-label="教科">
           {SUBJECTS.map((s) => {
             const count = subjects ? unitsOf(subjects, s).length : 0
             return (
-              <button key={s} type="button" className="tile" disabled={!subjects || count === 0} onClick={() => chooseSubject(s)}>
+              <button key={s} type="button" className={`tile tile--${SUBJECT_COPY[s].color}`} disabled={busy || !subjects || count === 0} onClick={() => chooseSubject(s)}>
                 <span className="tile__icon">
                   <SubjectIcon subject={s} />
                 </span>
                 <span className="tile__name">{s}</span>
-                <span className="tile__count">{subjects ? `${count} 単元` : '…'}</span>
+                <span className="tile__english">{SUBJECT_COPY[s].label}</span>
+                <span className="tile__description">{SUBJECT_COPY[s].description}</span>
+                <span className="tile__bottom"><span className="tile__count">{subjects ? `${count} 単元` : '読み込み中'}</span><UiIcon name="arrow" /></span>
               </button>
             )
           })}
-          {/* 学校・教育機関の授業シナリオ（PDF・Markdown）から作る授業。教材 DB を待たずに選べる */}
-          <button type="button" className="tile tile--original" onClick={() => chooseSubject(ORIGINAL)}>
-            <span className="tile__icon">
-              <SubjectIcon subject={ORIGINAL} />
-            </span>
-            <span className="tile__name">{ORIGINAL}</span>
-            <span className="tile__count">指導案から授業</span>
-          </button>
-          {/* 外部の学習サービス（MCP）の教材から作る授業。連携先は運営者が設定する */}
-          <button type="button" className="tile tile--original" onClick={() => chooseSubject(MCP)}>
-            <span className="tile__icon">
-              <SubjectIcon subject={MCP} />
-            </span>
-            <span className="tile__name">{MCP}</span>
-            <span className="tile__count">学習サービスから授業</span>
-          </button>
         </div>
+        <div className="custom-learning">
+          <div className="custom-learning__heading"><UiIcon name="spark" /><h3>もっと、自分に合った学びを</h3><span className="muted">手元の教材や、苦手な問題からも。</span></div>
+          <div className="custom-learning__grid">
+          <button type="button" className="custom-card" disabled={busy} onClick={() => chooseSubject(ORIGINAL)}>
+            <span className="custom-card__icon"><UiIcon name="upload" /></span>
+            <span><strong>自分の教材で学ぶ <small>オリジナル</small></strong><span className="muted">PDF・Markdownから授業や弱点対策を。</span></span>
+            <UiIcon name="arrow" />
+          </button>
+          <button type="button" className="custom-card" disabled={busy} onClick={() => chooseSubject(MCP)}>
+            <span className="custom-card__icon"><UiIcon name="link" /></span>
+            <span><strong>学習サービスとつなぐ <small>MCP連携</small></strong><span className="muted">連携先の教材を、AI先生の授業に。</span></span>
+            <UiIcon name="arrow" />
+          </button>
+          </div>
+        </div>
+        <div className="learning-guide"><span className="learning-guide__label">学びの流れ</span><ol><li><span>01</span> 教科・単元を選ぶ</li><li><span>02</span> 先生と一緒に学ぶ</li><li><span>03</span> クイズで理解を確認</li></ol></div>
       </section>
+      </>
     )
   }
 
   // ①'' MCP 連携: 学習サービスを選び、教材を検索して選ぶ
   if (subject === MCP) {
     return (
-      <section className="card picker" aria-label="MCP 連携の授業">
+      <section id="curriculum" ref={sectionRef} tabIndex={-1} className="card picker picker--detail" aria-label="MCP 連携の授業">
         <McpForm busy={busy} onBack={() => chooseSubject(null)} onSubmit={(mcp) => onSubmit({ mcp })} />
       </section>
     )
@@ -108,7 +132,7 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
   // ①' オリジナル: 授業シナリオのファイルを選ぶ
   if (subject === ORIGINAL) {
     return (
-      <section className="card picker" aria-label="オリジナルの授業">
+      <section id="curriculum" ref={sectionRef} tabIndex={-1} className="card picker picker--detail" aria-label="オリジナルの授業">
         <OriginalForm busy={busy} onBack={() => chooseSubject(null)} onSubmit={(original) => onSubmit({ original })} />
       </section>
     )
@@ -122,13 +146,14 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
   const selected = shown.find((u) => u.id === unitId) ?? null
 
   return (
-    <section className="card picker" aria-label="授業の選択">
+    <section id="curriculum" ref={sectionRef} tabIndex={-1} className="card picker picker--detail" aria-label="授業の選択">
+      <nav className="picker__breadcrumb" aria-label="現在の位置"><button type="button" disabled={busy} onClick={() => chooseSubject(null)}>教科を選ぶ</button><span aria-hidden="true">/</span><span>{subject}</span><span aria-hidden="true">/</span><strong>単元を選ぶ</strong></nav>
       <div className="picker__bar">
         <div className="picker__title">
           <span className="tile__icon">
             <SubjectIcon subject={subject} />
           </span>
-          <h2>{subject}の授業</h2>
+          <div><h1>{subject}の、気になる単元を。</h1><p className="muted">学びたい単元を選んで、授業を始めましょう。</p></div>
         </div>
         <button type="button" disabled={busy} onClick={() => chooseSubject(null)}>
           ← 教科を選びなおす
@@ -151,32 +176,30 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
         ))}
       </div>
 
-      <input
+      <div className="picker__search-wrap"><UiIcon name="search" /><input
         type="search"
         className="picker__search"
-        placeholder="単元をさがす（例: 光合成）"
+        placeholder={`単元をさがす（例: ${all[0]?.title ?? subject}）`}
         aria-label="単元をさがす"
         value={query}
         disabled={busy}
         onChange={(e) => setQuery(e.target.value)}
-      />
+      /></div>
 
-      {shown.length === 0 && <p className="muted">この条件の単元はまだありません。</p>}
-      <ul className="units" role="radiogroup" aria-label="単元">
+      <p className="picker__result-count" role="status">{shown.length} 件の単元{query && ` ・「${query}」の検索結果`}</p>
+      {shown.length === 0 && <div className="empty-state"><UiIcon name="search" /><h3>ぴったりの単元が見つかりませんでした</h3><p className="muted">別のことばや学年で、もう一度探してみましょう。</p><button type="button" onClick={() => { setQuery(''); setGrade('すべて') }}>条件をリセット</button></div>}
+      <ul className="units" aria-label="単元">
         {shown.map((u) => (
           <li key={u.id}>
             <button
               type="button"
-              role="radio"
-              aria-checked={u.id === selected?.id}
+              aria-pressed={u.id === selected?.id}
               className={'unit' + (u.id === selected?.id ? ' unit--on' : '')}
               disabled={busy}
               onClick={() => setUnitId(u.id)}
             >
-              <span className="unit__title">
-                {u.title} <span className="unit__grade">{u.grade}</span>
-                <span className="unit__grade">{u.media === 'video' ? '映像つき' : '資料で学ぶ'}</span>
-              </span>
+              <span className="unit__meta"><span className="unit__grade">{u.grade}</span><span className="unit__format"><UiIcon name={u.media === 'video' ? 'play' : 'book'} />{u.media === 'video' ? '映像で学ぶ' : '資料で学ぶ'}</span></span>
+              <span className="unit__title">{u.title}</span>
               <span className="muted unit__summary">{u.summary}</span>
             </button>
           </li>
@@ -184,8 +207,9 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
       </ul>
 
       <div className="picker__actions">
+        <div className="picker__selection" aria-live="polite"><span className="muted">{selected ? '選択中の単元' : '学びたい単元をひとつ選びましょう'}</span>{selected && <strong>{selected.title}</strong>}</div>
         <button type="button" className="primary" disabled={busy || !selected} onClick={() => selected && onSubmit({ unitId: selected.id })}>
-          {busy ? '準備中…' : selected ? `「${selected.title}」の授業を始める` : '単元を選んでください'}
+          {busy ? '準備中…' : '授業を始める'} <UiIcon name="arrow" />
         </button>
       </div>
     </section>

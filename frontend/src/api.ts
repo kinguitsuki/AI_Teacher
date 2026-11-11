@@ -14,12 +14,15 @@ export class ApiError extends Error {
 
 // アクセスコードはメモリ上だけに保持する（localStorage などへは保存しない）
 let accessCode = ''
+let runtimeMode: 'demo' | 'production' = 'demo'
+export function setRuntimeMode(mode: 'demo' | 'production') { runtimeMode = mode }
 export function setAccessCode(code: string): void {
   accessCode = code
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
+  headers.set('X-Runtime-Mode', runtimeMode)
   // FormData（ファイルのアップロード）は、ブラウザが境界つきの Content-Type を付けるので、こちらでは付けない
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   if (accessCode) headers.set('X-Demo-Code', accessCode)
@@ -87,7 +90,7 @@ export const api = {
   portraitSrc: (): string => `${BASE}/api/avatar/portrait`,
   clipSrc: (url: string): string | null => (url.startsWith('/api/clips/') ? `${BASE}${url}` : null),
 
-  videoSrc: (view: LessonView): string | null => (view.video_url ? `${BASE}${view.video_url}` : null),
+  videoSrc: (view: LessonView): string | null => (view.video_url ? `${BASE}${view.video_url}?runtime=${runtimeMode}` : null),
 
   // 資料の画像。バックエンドが返した /api/images/ 配下のパスだけを受け付ける（それ以外の URL は表示しない）
   imageSrc: (url: string | null): string | null => (url && url.startsWith('/api/images/') ? `${BASE}${url}` : null),
