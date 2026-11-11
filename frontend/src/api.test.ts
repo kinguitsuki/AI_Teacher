@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api, setAccessCode } from './api'
+import { ApiError, api, setAccessCode, setEnvironment } from './api'
 
 function mockFetch(status: number, body: unknown) {
   const fn = vi.fn(async () => new Response(JSON.stringify(body), { status }))
@@ -20,7 +20,7 @@ describe('api クライアント', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('/api/lessons')
     expect(init.method).toBe('POST')
-    expect(JSON.parse(init.body as string)).toEqual({ unit_id: 'sci-photosynthesis' })
+    expect(JSON.parse(init.body as string)).toEqual({ unit_id: 'sci-photosynthesis', env: 'demo' })
     expect(new Headers(init.headers).get('Content-Type')).toBe('application/json')
   })
 
@@ -56,7 +56,7 @@ describe('api クライアント', () => {
     await api.createMcpLesson('a'.repeat(32), 'slides')
     const [lessonUrl, lesson] = fetchMock.mock.calls[1] as unknown as [string, RequestInit]
     expect(lessonUrl).toBe('/api/mcp-lessons')
-    expect(JSON.parse(lesson.body as string)).toEqual({ item_id: 'a'.repeat(32), media: 'slides', purpose: 'lesson' })
+    expect(JSON.parse(lesson.body as string)).toEqual({ item_id: 'a'.repeat(32), media: 'slides', purpose: 'lesson', env: 'demo' })
   })
 
   it('オリジナルの授業: 長さ（分）は指定したときだけ、フォームに入れて送る', async () => {
@@ -83,5 +83,21 @@ describe('api クライアント', () => {
     const base = { video_url: null } as never
     expect(api.videoSrc(base)).toBeNull()
     expect(api.videoSrc({ video_url: '/api/lessons/x/video' } as never)).toBe('/api/lessons/x/video')
+  })
+})
+
+describe('授業を作る環境', () => {
+  it('選んだ環境が、授業の作成とアバターの接続に付く', async () => {
+    const calls: [string, RequestInit][] = []
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      calls.push([url, init])
+      return new Response('{}', { status: 200 })
+    })
+    setEnvironment('local')
+    await api.createLesson('sci-photosynthesis')
+    await api.avatarSession()
+    setEnvironment('demo')
+    expect(JSON.parse(calls[0][1].body as string)).toEqual({ unit_id: 'sci-photosynthesis', env: 'local' })
+    expect(calls[1][0]).toBe('/api/avatar/session?env=local')
   })
 })

@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Request, UploadFile, status
 from fastapi.responses import FileResponse
 
+from .agents import openai_compat
 from .agents.teacher import ChatResponder
 from .config import Settings
 from .curriculum import IMAGE_NAME_PATTERN, IMAGES_DIR, SUBJECTS, CurriculumStore
@@ -26,6 +27,8 @@ from .schemas import (
     CurriculumSubject,
     CurriculumUnit,
     CurriculumView,
+    Env,
+    EnvironmentView,
     LessonRequest,
     LessonView,
     McpConnectorView,
@@ -37,6 +40,7 @@ from .schemas import (
 )
 from .security import enforce_access_code, enforce_rate_limit
 from .services import heygen
+from .services.clips import CLIP_KEY_PATTERN, ClipStore
 
 log = logging.getLogger("ai_teacher.routes")
 
@@ -54,6 +58,8 @@ class Services:
     responder: ChatResponder
     curriculum: CurriculumStore
     mcp: McpHub
+    local_responder: ChatResponder | None = None  # ローカル環境の会話。無効なら None
+    clips: ClipStore | None = None
 
 
 def get_services(request: Request) -> Services:
@@ -70,9 +76,44 @@ def _record_or_404(services: Services, lesson_id: str):
     return record
 
 
+def _require_env(services: Services, env: str) -> None:
+    """選べる環境は、運営者の設定で有効になっているものだけ。"""
+    if not services.store.has_env(env):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "その環境は使えません")
+
+
 @router.get("/health")
 async def health(services: Deps) -> dict:
     return {"status": "ok", "mock": services.settings.use_mock}
+
+
+@router.get("/environments", dependencies=[Depends(enforce_rate_limit)])
+async def get_environments(services: Deps) -> list[EnvironmentView]:
+    """トップページの切り替えに出す環境の一覧と、いま使えるか。"""
+    s = services.settings
+    demo = EnvironmentView(
+        id="demo",
+        label="デモ",
+        description=(
+            "ダミーの授業で、画面と流れを確認します（API キー未設定のため）。"
+            if s.use_mock
+            else "Gemini・動画生成・アバターで、本番に近い授業を作ります。"
+        ),
+        available=True,
+    )
+    if not services.store.has_env("local"):
+        return [demo]
+    problem = await openai_compat.probe(
+        s.local_llm_base_url, s.local_llm_model, s.local_llm_api_key.get_secret_value() if s.local_llm_api_key else None
+    )
+    local = EnvironmentView(
+        id="local",
+        label="ローカル",
+        description=f"この PC のモデル（{s.local_llm_model}）で授業を作ります。無料です。映像とアバターは使わず、ブラウザの音声で話します。",
+        available=problem is None,
+        note=problem,
+    )
+    return [local, demo]
 
 
 @router.get("/curriculum", dependencies=[Depends(enforce_rate_limit)])
@@ -110,10 +151,11 @@ async def get_image(name: Annotated[str, Path(pattern=IMAGE_NAME_PATTERN)]) -> F
 
 @router.post("/lessons", status_code=status.HTTP_202_ACCEPTED, dependencies=Guarded)
 async def create_lesson(body: LessonRequest, services: Deps) -> LessonView:
+    _require_env(services, body.env)
     unit = await asyncio.to_thread(services.curriculum.unit, body.unit_id)
     if unit is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "選んだ単元が見つかりません")
-    return services.store.view(services.store.create(unit))
+    return services.store.view(services.store.create(unit, body.env))
 
 
 @router.get("/mcp/connectors", dependencies=[Depends(enforce_rate_limit)])
@@ -139,11 +181,12 @@ async def mcp_search(body: McpSearchRequest, services: Deps) -> McpSearchRespons
 @router.post("/mcp-lessons", status_code=status.HTTP_202_ACCEPTED, dependencies=Guarded)
 async def create_mcp_lesson(body: McpLessonRequest, services: Deps) -> LessonView:
     """連携先で見つけた教材から授業を作る。教材の本文は、サーバーが預かっているもの（結果の ID）だけを使う。"""
+    _require_env(services, body.env)
     kept = services.mcp.shelf.get(body.item_id)
     if kept is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "教材が見つかりません。もう一度検索してください。")
     source_name, material = kept
-    return services.store.view(services.store.create_from_material(source_name, material, body.media, body.purpose))
+    return services.store.view(services.store.create_from_material(source_name, material, body.media, body.purpose, body.env))
 
 
 @router.post("/original-lessons", status_code=status.HTTP_202_ACCEPTED, dependencies=Guarded)
@@ -153,18 +196,23 @@ async def create_original_lesson(
     media: Annotated[Literal["video", "slides"], Form()] = "slides",
     minutes: Annotated[int | None, Form(ge=MIN_MINUTES, le=MAX_MINUTES, multiple_of=MINUTES_STEP)] = None,
     purpose: Annotated[Purpose, Form()] = "lesson",
+    env: Annotated[Env, Form()] = "demo",
 ) -> LessonView:
     """学校・教育機関のオリジナルの授業。授業シナリオのファイルを受け取り、その流れどおりに授業を作る。
 
     PDF はこのサーバーでは解析せず、Gemini にそのまま読ませる。ファイルは保存しない。
     大きさは、手前の UploadLimitMiddleware（main.py）が、受け取りの途中で打ち切る。
     """
+    _require_env(services, env)
     data = await file.read(MAX_UPLOAD_BYTES + 1)  # 1 バイト多く読み、超過を見分ける
     try:
         scenario = parse_upload(data, file.filename)
     except ScenarioError as exc:
         raise HTTPException(exc.status, str(exc))
-    return services.store.view(services.store.create_original(scenario, media, minutes, purpose))
+    if env == "local" and scenario.data:
+        # PDF は Gemini に添付して読ませる方式。ローカルのモデルには添付できない
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "ローカル環境では PDF を読めません。.md のシナリオを使うか、デモ環境を選んでください。")
+    return services.store.view(services.store.create_original(scenario, media, minutes, purpose, env))
 
 
 @router.get("/lessons/{lesson_id}", dependencies=[Depends(enforce_rate_limit)])
@@ -185,16 +233,37 @@ async def chat(lesson_id: LessonId, body: ChatRequest, services: Deps) -> ChatRe
     record = _record_or_404(services, lesson_id)
     if record.lesson is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "授業の準備がまだ終わっていません")
+    responder = services.local_responder if record.env == "local" and services.local_responder else services.responder
     try:
-        reply = await services.responder.reply(lesson_id=record.id, message=body.message, lesson=record.lesson)
+        reply = await responder.reply(lesson_id=record.id, message=body.message, lesson=record.lesson)
     except Exception:
         log.exception("chat failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "うまく答えられませんでした。もう一度話しかけてください。")
     return ChatResponse(reply=reply or "ごめんなさい、もう一度言ってもらえますか？")
 
 
+@router.get("/avatar/portrait", dependencies=[Depends(enforce_rate_limit)])
+async def avatar_portrait(services: Deps) -> FileResponse:
+    """ローカル環境の先生の顔画像。運営者が設定した 1 枚だけを返す（パスを受け取らない）。"""
+    clips = services.clips
+    if clips is None or clips.face is None or clips.face_media_type is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "先生の画像は設定されていません")
+    return FileResponse(clips.face, media_type=clips.face_media_type, headers={"Cache-Control": "public, max-age=3600"})
+
+
+@router.get("/clips/{key}", dependencies=[Depends(enforce_rate_limit)])
+async def get_clip(key: Annotated[str, Path(pattern=CLIP_KEY_PATTERN)], services: Deps) -> FileResponse:
+    """事前に作った、口の同期つきの先生の動画。名前は中身のハッシュ（64 桁の 16 進）だけ。"""
+    path = services.clips.get(key) if services.clips else None
+    if path is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "動画がありません")
+    return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "private, max-age=3600"})
+
+
 @router.post("/avatar/session", dependencies=Guarded)
-async def avatar_session(services: Deps) -> AvatarSession:
+async def avatar_session(services: Deps, env: Env = "demo") -> AvatarSession:
+    if env == "local":
+        return AvatarSession(mock=True)  # ローカル環境は、外部サービスへ接続しない。先生はブラウザの音声で話す
     try:
         return await heygen.create_session(services.settings)
     except heygen.HeyGenError as exc:

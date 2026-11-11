@@ -1041,3 +1041,217 @@ input[type='range']:focus-visible {
     gap: 10px;
   }
 }
+
+/* =========================================================
+   操作性の追加（進行バー・検索・お知らせの閉じるボタン・クイズのキー表示・読み込み表示）
+   ========================================================= */
+
+/* 授業の進行バー（暗い授業の画面の上に出る） */
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 4px;
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.progress__step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px 3px 4px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.06);
+  transition: background-color 0.3s, color 0.3s;
+}
+.progress__dot {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 0.7rem;
+  background: rgba(255, 255, 255, 0.14);
+}
+.progress__step--done {
+  color: rgba(255, 255, 255, 0.85);
+}
+.progress__step--done .progress__dot {
+  background: var(--accent);
+  color: #fff;
+}
+.progress__step--now {
+  color: #fff;
+  background: var(--grad);
+  box-shadow: var(--shadow-glow);
+}
+.progress__step--now .progress__dot {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* 読み込み中の回転 */
+.spinner {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.5em;
+  vertical-align: -0.1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 単元の検索欄 */
+.picker__search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 16px;
+}
+
+/* 閉じられるお知らせ */
+.notice--dismissible {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.notice__close {
+  flex: none;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: transparent;
+  border-color: transparent;
+  line-height: 1;
+}
+
+/* クイズ: 選択肢の番号キーと、結果のひとこと */
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+.choice__key {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  font: 700 0.75rem/1 inherit;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.quiz-dialog__praise {
+  margin: 0;
+  text-align: center;
+  font-weight: 600;
+}
+
+/* キーボード操作のとき、どこにいるか分かるように */
+button:focus-visible,
+summary:focus-visible,
+[role='radio']:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}
+
+/* =========================================================
+   環境の切り替え（トップページだけ。授業の画面には出さない）
+   ========================================================= */
+.envswitch {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+.envswitch__label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+.envswitch__options {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--glass);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-sm);
+}
+.envswitch__option {
+  min-width: 112px;
+  padding: 8px 20px;
+  border-radius: 999px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.envswitch__option--on {
+  color: #fff;
+  background: var(--grad);
+  box-shadow: var(--shadow-glow);
+}
+.envswitch__option--on:hover:not(:disabled) {
+  border-color: transparent;
+}
+.envswitch__note {
+  max-width: 56ch;
+  margin: 0;
+  text-align: center;
+  font-size: 0.85rem;
+}
+.envswitch__warn {
+  color: var(--ng);
+}
+
+/* =========================================================
+   ローカル環境の先生（サンプルの顔画像。事前に作った動画があれば、口の同期つきの動画）
+   ========================================================= */
+.teacher--portrait {
+  overflow: hidden;
+  background: #1c2540;
+  box-shadow:
+    0 0 0 4px rgba(107, 149, 255, 0.35),
+    0 20px 60px rgba(107, 149, 255, 0.3);
+}
+.teacher--portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 30%;
+  display: block;
+}
+.stage--slides .teacher--portrait {
+  border-radius: 28px;
+}
+.stage__clip {
+  object-fit: cover;
+  background: #1c2540;
+  border-radius: 28px;
+  max-height: 100%;
+}
+.stage--video .stage__clip {
+  max-width: min(46vw, 62vh);
+  align-self: center;
+  aspect-ratio: 1;
+}

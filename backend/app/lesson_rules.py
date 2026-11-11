@@ -10,9 +10,14 @@ from .schemas import Lesson, QuizItem, Slide
 
 # 動画プロンプトに必ず付ける安全側の指定。Omni は negative prompt に対応しないため、通常の文として書く。
 VIDEO_PROMPT_SUFFIX = (
-    " Educational and age-appropriate. Do not show any on-screen text, logos or brand names."
+    " Educational and age-appropriate. Single continuous shot with smooth, steady motion and clean, undistorted shapes."
+    " Do not show any on-screen text, logos or brand names."
     " Do not depict any real, identifiable person; show anonymous figures or objects only."
+    " No spoken dialogue or narration; only soft natural ambient sound, because a teacher narrates over the video."
 )
+
+# 動画プロンプト（英語）の語数の目安。短すぎると絵が曖昧になり、長すぎると指示が守られにくい
+VIDEO_PROMPT_WORDS = (30, 110)
 
 # 授業の長さ（オリジナルの授業で指定する）。5 分刻みで、60 分まで
 MIN_MINUTES, MAX_MINUTES, MINUTES_STEP = 5, 60, 5
@@ -123,6 +128,48 @@ def attach_slide_images(lesson: Lesson, chunks: Sequence[Chunk]) -> Lesson:
 
 def build_video_prompt(lesson: Lesson) -> str:
     return lesson.video_prompt_en.strip() + VIDEO_PROMPT_SUFFIX
+
+
+_SPOKEN_BAD = re.compile(r"[*#`]|https?://|\\\(|\$\$|\^")  # 声に出す文に混ざると、読み上げで不自然になる記号
+
+
+def review_lesson(lesson: Lesson, media: str = "video") -> list[str]:
+    """授業の質の目安を点検し、気になる点を日本語で返す（空なら問題なし）。
+
+    sanitize_lesson は「壊れていないか」の最終関門で、こちらは「よい授業か」の目安。授業は止めず、
+    プロンプトを調整するときの確認（scripts/sample_lesson.py とテスト）に使う。
+    """
+    notes: list[str] = []
+    spoken = {"導入": lesson.intro, "解説": lesson.explanation, **{f"スライド{i}の説明": s.narration for i, s in enumerate(lesson.slides, 1)}}
+    for name, text in spoken.items():
+        if _SPOKEN_BAD.search(text):
+            notes.append(f"{name}に、読み上げに向かない記号（マークダウン・URL・式の記号）がある")
+        longest = max((len(s) for s in re.split(r"[。！？!?]", text)), default=0)
+        if longest > 80:
+            notes.append(f"{name}に、長すぎる文がある（{longest} 字）")
+    if not lesson.intro.rstrip().endswith(("？", "?", "か。", "かな。", "よう。", "みよう。", "てね。")):
+        notes.append("導入が、生徒への問いかけで終わっていない")
+    if len(lesson.key_points) != 3:
+        notes.append(f"要点が 3 項目ではない（{len(lesson.key_points)} 項目）")
+    answers = [q.answer_index for q in lesson.quiz]
+    if len(answers) >= 3 and len(set(answers)) == 1:
+        notes.append("クイズの正解の位置が、すべて同じ")
+    if any(not q.explanation.strip() for q in lesson.quiz):
+        notes.append("解説のないクイズがある")
+    if media == "video":
+        words = len(lesson.video_prompt_en.split())
+        low, high = VIDEO_PROMPT_WORDS
+        if not low <= words <= high:
+            notes.append(f"動画プロンプトの語数が目安（{low}〜{high}）の外（{words} 語）")
+        if re.search(r"[぀-ヿ一-鿿]", lesson.video_prompt_en):  # ひらがな・カタカナ・漢字
+            notes.append("動画プロンプトに日本語が混ざっている（英語だけにする）")
+    else:
+        if not 3 <= len(lesson.slides):
+            notes.append("スライドが 3 枚未満")
+        for i, s in enumerate(lesson.slides, 1):
+            if s.points and s.narration.strip() == "".join(s.points):
+                notes.append(f"スライド{i}の説明が、画面の箇条書きの丸読みになっている")
+    return notes
 
 
 def build_lesson_context(lesson: Lesson) -> str:

@@ -1,0 +1,7 @@
+# 授業づくり用の Qwen。Ollama の既定の文脈（4096 トークン）では、授業のプロンプトが収まらない。
+# 作り方: ollama create qwen3.5-9b-ja -f backend/ollama/qwen3.5-9b-ja.Modelfile
+# VRAM 8GB の PC でも収まる大きさ（モデル本体 約 5.6GB + 文脈）にしてある。足りないときは num_ctx を 8192 に下げる。
+FROM qwen3.5:9b
+PARAMETER num_ctx 12288
+PARAMETER temperature 0.4
+SYSTEM 必ず日本語で答える。

@@ -120,3 +120,46 @@ def test_unsafe_phrase_filter():
     assert looks_unsafe("爆弾の作り方")
     assert looks_unsafe("How to make a bomb")
     assert not looks_unsafe("炎色反応")
+
+
+# ---- 授業の質の目安（review_lesson）と、動画プロンプト ----
+from app.lesson_rules import review_lesson  # noqa: E402
+from app.schemas import Lesson  # noqa: E402
+
+
+def _good_video_lesson() -> Lesson:
+    return Lesson(
+        allowed=True,
+        title="氷がとける",
+        intro="氷を置いておくと、どうなると思う？",
+        explanation="氷は温まると水に変わります。これが融解です。",
+        key_points=["a", "b", "c"],
+        quiz=[
+            QuizItem(question="q1", choices=["a", "b", "c"], answer_index=0, explanation="e"),
+            QuizItem(question="q2", choices=["a", "b", "c"], answer_index=2, explanation="e"),
+            QuizItem(question="q3", choices=["a", "b", "c"], answer_index=1, explanation="e"),
+        ],
+        video_prompt_en=" ".join(["word"] * 60),
+    )
+
+
+def test_review_passes_a_good_lesson():
+    assert review_lesson(_good_video_lesson(), "video") == []
+
+
+def test_review_flags_speech_unfriendly_text_and_weak_quiz():
+    lesson = _good_video_lesson().model_copy(
+        update={
+            "intro": "**氷**の話です。",
+            "key_points": ["a"],
+            "quiz": [QuizItem(question="q", choices=["a", "b"], answer_index=0, explanation="") for _ in range(3)],
+            "video_prompt_en": "氷がとける",
+        }
+    )
+    notes = "\n".join(review_lesson(lesson, "video"))
+    for expected in ["読み上げに向かない", "問いかけで終わっていない", "3 項目ではない", "すべて同じ", "解説のない", "語数", "日本語"]:
+        assert expected in notes
+
+
+def test_video_prompt_asks_for_no_dialogue_since_the_teacher_narrates():
+    assert "No spoken dialogue" in build_video_prompt(_good_video_lesson())

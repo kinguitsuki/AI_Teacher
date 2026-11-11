@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { ApiError, api, setAccessCode } from './api'
+import { ApiError, api, setAccessCode, setEnvironment } from './api'
 import { AskBar, type MicState } from './components/AskBar'
 import { SettingsDialog } from './components/SettingsDialog'
 import type { StartRequest } from './components/CurriculumPicker'
@@ -10,11 +10,15 @@ import { LessonNotes } from './components/LessonNotes'
 import { LessonStage } from './components/LessonStage'
 import { QuizDialog } from './components/QuizDialog'
 import { BrandMark } from './components/BrandMark'
+import { EnvSwitch } from './components/EnvSwitch'
+import { loadEnv, saveEnv } from './environment'
 import { CurriculumPicker } from './components/CurriculumPicker'
 import { useAvatar } from './hooks/useAvatar'
 import { useLessonPolling } from './hooks/useLessonPolling'
 import { initialFlowState, step, type FlowEvent, type FlowState } from './lessonFlow'
-import type { LessonView, Slide } from './types'
+import type { Clip, EnvId, LessonView, Slide } from './types'
+
+const clipSrcFor = (clip: Clip | undefined): string | null => (clip ? api.clipSrc(clip.url) : null)
 
 const errorText = (error: unknown) =>
   error instanceof ApiError ? error.message : '通信に失敗しました。もう一度お試しください。'
@@ -34,6 +38,20 @@ export default function App() {
   const [lastReply, setLastReply] = useState<string | null>(null) // 先生の最新の返答（質問欄の上に出す）
   const [slideIndex, setSlideIndex] = useState(-1) // 資料の授業で、いま出しているスライド（-1 は、はじめの画面）
   const [error, setError] = useState<string | null>(null)
+  const [clipSrc, setClipSrc] = useState<string | null>(null) // ローカル環境で、いま再生する先生の動画
+  // 授業を作る環境。トップページで授業の前に選ぶ（授業の画面には、切り替えを出さない）
+  const [env, setEnv] = useState<EnvId>(() => {
+    const saved = loadEnv()
+    setEnvironment(saved)
+    return saved
+  })
+  const envRef = useRef<EnvId>(env)
+  const chooseEnv = useCallback((next: EnvId) => {
+    envRef.current = next
+    setEnv(next)
+    setEnvironment(next)
+    saveEnv(next)
+  }, [])
 
   const flowRef = useRef<FlowState>(initialFlowState)
   const lessonId = useRef<string | null>(null)
@@ -41,10 +59,26 @@ export default function App() {
 
   // useAvatar は「生徒の声」を受け取る関数を要求し、その関数は avatar を使う。循環を ref で解く
   const avatarRef = useRef<ReturnType<typeof useAvatar> | null>(null)
+  // 事前に作った先生の動画（台詞 → 動画）。再生が終わる（または止められる）と、clipDone が呼ばれる
+  const clipsRef = useRef<Map<string, Clip>>(new Map())
+  const clipDone = useRef<(() => void) | null>(null)
 
   // 先生が話す。会話の履歴に残し、話している間は字幕（1 文ずつ）を出す
   const speak = useCallback((text: string): Promise<void> => {
     setMessages((m) => [...m, { role: 'teacher', text }])
+    const src = envRef.current === 'local' ? clipSrcFor(clipsRef.current.get(text)) : null
+    if (src) {
+      // 口の同期つきの動画で話す。動画のあいだ、字幕は台詞をそのまま出す
+      setCaption(text)
+      return new Promise<void>((resolve) => {
+        clipDone.current = resolve
+        setClipSrc(src)
+      }).finally(() => {
+        clipDone.current = null
+        setClipSrc(null)
+        setCaption(null)
+      })
+    }
     const avatar = avatarRef.current
     if (!avatar) return Promise.resolve()
     return avatar.say(text, setCaption).finally(() => setCaption(null))
@@ -55,6 +89,7 @@ export default function App() {
   const narrationToken = useRef(0)
   const stopTalking = useCallback(() => {
     narrationToken.current += 1
+    clipDone.current?.() // 動画で話している途中なら、そこで止める
     avatarRef.current?.interrupt()
   }, [])
   const narrateSlides = useCallback(
@@ -110,7 +145,7 @@ export default function App() {
     [speak, stopTalking],
   )
 
-  const avatar = useAvatar(askTeacher)
+  const avatar = useAvatar(askTeacher, env)
   avatarRef.current = avatar
 
   // 声での質問。HeyGen に接続しているときは、アバターのマイク（常時）を使う。それ以外は、ブラウザの音声認識
@@ -127,6 +162,7 @@ export default function App() {
 
   const onSnapshot = useCallback(
     (latest: LessonView) => {
+      clipsRef.current = new Map((latest.clips ?? []).map((c) => [c.text, c]))
       setView(latest)
       send({ type: 'snapshot', view: latest })
     },
@@ -202,8 +238,11 @@ export default function App() {
   return (
     <main className={'app' + (home ? ' app--home' : ' app--lesson')}>
       {error && (
-        <p role="alert" className="notice notice--error">
-          {error}
+        <p role="alert" className="notice notice--error notice--dismissible">
+          <span>{error}</span>
+          <button type="button" className="notice__close" aria-label="メッセージを閉じる" onClick={() => setError(null)}>
+            ×
+          </button>
         </p>
       )}
 
@@ -225,6 +264,7 @@ export default function App() {
               <li>弱点を補強</li>
             </ul>
           </header>
+          <EnvSwitch value={env} disabled={submitting} onChange={chooseEnv} />
           <CurriculumPicker busy={submitting} onSubmit={startLesson} />
           <details className="access">
             <summary>デモ用アクセスコード（設定されている場合のみ）</summary>
@@ -264,6 +304,9 @@ export default function App() {
             onExit={resetLesson}
             screenShare={settings.screenShare}
             onOpenSettings={() => setSettingsOpen(true)}
+            env={env}
+            clipSrc={clipSrc}
+            onClipEnded={() => clipDone.current?.()}
           />
 
           {/* パネルを開かなくても質問できる欄（パネルを開いている間は、パネルの中の入力欄を使う） */}

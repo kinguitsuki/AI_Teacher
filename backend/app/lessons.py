@@ -19,7 +19,8 @@ from .guard import looks_unsafe
 from .lesson_rules import LessonRejected, attach_slide_images, build_video_prompt, sanitize_lesson
 from .mcp_sources import Material
 from .scenario import Scenario
-from .schemas import Lesson, LessonView, Source
+from .schemas import Clip, Lesson, LessonView, Source
+from .services.clips import ClipStore
 from .services.video import VideoCache, VideoGenerationError, VideoGenerator
 
 log = logging.getLogger("ai_teacher.lessons")
@@ -31,6 +32,15 @@ FAILURE_MESSAGE = "授業の準備中に問題が起きました。もう一度�
 
 
 @dataclass
+class Engine:
+    """授業を作る一式。環境（local / demo）ごとに 1 つ持つ。video が None なら、映像なしで進める。"""
+
+    planner: LessonPlanner
+    video: VideoGenerator | None
+    cache: VideoCache | None
+
+
+@dataclass
 class LessonRecord:
     id: str
     topic: str
@@ -39,6 +49,7 @@ class LessonRecord:
     media: str = "video"
     unit: Unit | None = None
     purpose: str = "lesson"  # lesson / weakness / practice（lesson_rules.PURPOSES）
+    env: str = "demo"  # local / demo（schemas.Env）。どの Engine で作るか
     minutes: int | None = None  # 授業の長さ（分）。オリジナルの授業で指定する
     scenario: Scenario | None = None  # オリジナルの授業のシナリオ。授業を作り終えたら、メモリから捨てる
     external: list[str] = field(default_factory=list)  # MCP 連携で見つけた教材の本文（外部のデータ。授業づくりの材料）
@@ -64,11 +75,14 @@ class LessonStore:
         max_videos_per_day: int,
         mock: bool,
         video_concurrency: int = 2,
+        local: Engine | None = None,
+        clips: ClipStore | None = None,
     ) -> None:
-        self._planner = planner
+        self._clips = clips
+        self._engines: dict[str, Engine] = {"demo": Engine(planner, video_generator, cache)}
+        if local is not None:
+            self._engines["local"] = local
         self._retriever = retriever
-        self._video = video_generator
-        self._cache = cache
         self._max_stored = max_stored
         self._max_videos_per_day = max_videos_per_day
         self._mock = mock
@@ -79,8 +93,12 @@ class LessonStore:
         self._videos_today = 0
 
     # ---- 公開 API ----
-    def create(self, unit: Unit) -> LessonRecord:
+    def has_env(self, env: str) -> bool:
+        return env in self._engines
+
+    def create(self, unit: Unit, env: str = "demo") -> LessonRecord:
         record = LessonRecord(
+            env=env,
             id=uuid.uuid4().hex,
             topic=unit.title,
             grade=unit.grade,
@@ -99,9 +117,10 @@ class LessonStore:
         task.add_done_callback(self._tasks.discard)
         return record
 
-    def create_original(self, scenario: Scenario, media: str, minutes: int | None = None, purpose: str = "lesson") -> LessonRecord:
+    def create_original(self, scenario: Scenario, media: str, minutes: int | None = None, purpose: str = "lesson", env: str = "demo") -> LessonRecord:
         """オリジナルの授業。教材 DB の単元ではなく、学校や教育機関が作った授業シナリオ（PDF・テキスト）から作る。"""
         record = LessonRecord(
+            env=env,
             id=uuid.uuid4().hex,
             topic=scenario.name,
             grade="",  # シナリオが決める。画面には出さない
@@ -113,9 +132,10 @@ class LessonStore:
         )
         return self._start(record)
 
-    def create_from_material(self, source_name: str, material: Material, media: str, purpose: str = "lesson") -> LessonRecord:
+    def create_from_material(self, source_name: str, material: Material, media: str, purpose: str = "lesson", env: str = "demo") -> LessonRecord:
         """MCP 連携の授業。外部の学習サービスで見つけた教材 1 件を材料にして、授業を作る。"""
         record = LessonRecord(
+            env=env,
             id=uuid.uuid4().hex,
             topic=material.title,
             grade="",
@@ -144,9 +164,15 @@ class LessonStore:
             lesson=record.lesson,
             sources=record.sources,
             video_url=f"/api/lessons/{record.id}/video" if record.video_path else None,
-            mock=self._mock,
+            mock=self._mock and record.env == "demo",
             message=record.message,
+            clips=self._clips_for(record),
         )
+
+    def _clips_for(self, record: LessonRecord) -> list[Clip]:
+        if record.env != "local" or self._clips is None or record.lesson is None:
+            return []
+        return [Clip(text=t, url=f"/api/clips/{k}") for t, k in self._clips.ready_clips(record.lesson, record.media)]
 
     # ---- 内部処理 ----
     async def _run(self, record: LessonRecord) -> None:
@@ -160,7 +186,8 @@ class LessonStore:
             chunks = await self._retriever.retrieve(record.unit) if record.unit else []
             if record.unit:
                 record.references = list(dict.fromkeys(c.unit_title for c in chunks))
-            lesson, sources = await self._planner.plan(
+            engine = self._engines[record.env]
+            lesson, sources = await engine.planner.plan(
                 lesson_id=record.id,
                 topic=record.topic,
                 grade=record.grade or "指定なし",
@@ -179,7 +206,7 @@ class LessonStore:
             if record.media == "slides":
                 record.video_status = "skipped"  # 資料で進める授業は、動画を作らない（費用もかからない）
             else:
-                await self._make_video(record, lesson)
+                await self._make_video(record, lesson, engine)
             record.status = "ready"
         except LessonRejected as exc:
             log.warning("lesson rejected: %s", exc)
@@ -203,14 +230,15 @@ class LessonStore:
         self._videos_today += 1
         return True
 
-    async def _make_video(self, record: LessonRecord, lesson: Lesson) -> None:
-        if self._video is None or self._cache is None:
-            record.video_status = "skipped"  # モック時など
+    async def _make_video(self, record: LessonRecord, lesson: Lesson, engine: Engine) -> None:
+        video, cache = engine.video, engine.cache
+        if video is None or cache is None:
+            record.video_status = "skipped"  # モック時・ローカル環境など
             return
 
         prompt = build_video_prompt(lesson)
-        key = self._video.cache_key(prompt)
-        if (cached := self._cache.get(key)) is not None:
+        key = video.cache_key(prompt)
+        if (cached := cache.get(key)) is not None:
             record.video_path, record.video_status = cached, "ready"
             return
         if not self._take_video_budget():
@@ -220,8 +248,8 @@ class LessonStore:
         record.video_status = "generating"
         try:
             async with self._video_slots:
-                data = await self._video.generate(prompt)
-            record.video_path = self._cache.put(key, data)
+                data = await video.generate(prompt)
+            record.video_path = cache.put(key, data)
             record.video_status = "ready"
         except VideoGenerationError as exc:
             # 動画が作れなくても授業は続けられる（台本とクイズは使える）
