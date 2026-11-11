@@ -14,14 +14,16 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .agents.mock import MockChatResponder, MockLessonPlanner
+from .agents.openai_compat import LocalChatResponder, LocalLessonPlanner, OpenAiCompatClient
 from .agents.teacher import AdkChatResponder, AdkLessonPlanner, ChatResponder, LessonPlanner
 from .config import Settings, export_google_credentials, get_settings
 from .curriculum import CurriculumStore, Embedder, GeminiEmbedder, Retriever
-from .lessons import LessonStore
+from .lessons import Engine, LessonStore
 from .mcp_demo import build_demo_hub
 from .mcp_sources import McpHub, build_hub, load_connectors
 from .routes import Services, router
 from .scenario import MAX_UPLOAD_BYTES
+from .services.clips import ClipStore
 from .security import RateLimiter
 from .services.video import MockVideoGenerator, OmniVideoGenerator, VideoCache, VideoGenerator
 
@@ -36,6 +38,8 @@ def build_services(
     cache: VideoCache | None = None,
     embedder: Embedder | None = None,
     mcp: McpHub | None = None,
+    local_planner: LessonPlanner | None = None,
+    local_responder: ChatResponder | None = None,
 ) -> Services:
     """モックか本物かをここで決める。各引数を渡すと、その部分だけを上書きできる（テスト用）。"""
     curriculum = CurriculumStore(settings.curriculum_db_path)
@@ -52,7 +56,7 @@ def build_services(
         export_google_credentials(settings)
         planner = planner or AdkLessonPlanner(settings.lesson_model, timeout=settings.agent_timeout_seconds)
         responder = responder or AdkChatResponder(settings.chat_model, timeout=settings.agent_timeout_seconds)
-        if video_generator is None:
+        if video_generator is None and settings.video_enabled:
             video_generator = OmniVideoGenerator(
                 api_key=settings.google_api_key.get_secret_value(),
                 model=settings.video_model,
@@ -65,7 +69,25 @@ def build_services(
     # モックでは埋め込みを使わず、文字の重なりで検索する（キーなしでも RAG の流れが動く）
     retriever = Retriever(curriculum, embedder, top_k=settings.retrieval_top_k)
 
+    # ローカル環境（この PC の Qwen など）。起動時には接続しない（Ollama が後から起動してもよい）。映像は作らない
+    local_engine = None
+    if settings.local_enabled:
+        if local_planner is None or local_responder is None:
+            client = OpenAiCompatClient(
+                settings.local_llm_base_url,
+                settings.local_llm_model,
+                settings.local_llm_api_key.get_secret_value() if settings.local_llm_api_key else None,
+                settings.local_llm_timeout_seconds,
+            )
+            lesson_cache = settings.local_lesson_cache_dir or None
+            local_planner = local_planner or LocalLessonPlanner(client, cache_dir=lesson_cache)
+            local_responder = local_responder or LocalChatResponder(client)
+        local_engine = Engine(local_planner, None, None)
+
+    clip_store = ClipStore(settings.clip_dir, settings.lipsync_face_path, settings.lipsync_voice)
     store = LessonStore(
+        local=local_engine,
+        clips=clip_store,
         planner=planner,
         retriever=retriever,
         video_generator=video_generator,
@@ -79,7 +101,9 @@ def build_services(
             mcp = build_hub(load_connectors(settings.mcp_connectors_path))
         else:
             mcp = build_demo_hub() if settings.use_mock else McpHub({})  # 本物のモードで設定が無ければ、連携なし
-    return Services(settings=settings, store=store, responder=responder, curriculum=curriculum, mcp=mcp)
+    return Services(
+        settings=settings, store=store, responder=responder, curriculum=curriculum, mcp=mcp, local_responder=local_responder if local_engine else None, clips=clip_store
+    )
 
 
 def create_app(settings: Settings | None = None, **overrides) -> FastAPI:

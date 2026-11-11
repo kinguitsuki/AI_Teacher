@@ -84,6 +84,13 @@ export interface LessonView {
   video_url: string | null
   mock: boolean
   message: string | null
+  clips: Clip[] // ローカル環境で、事前に作った先生の動画ができている台詞
+}
+
+// 口の同期つきの先生の動画。text と同じ台詞を読むとき、この動画を再生する
+export interface Clip {
+  text: string
+  url: string
 }
 
 export interface AvatarSessionInfo {
@@ -92,4 +99,14 @@ export interface AvatarSessionInfo {
   session_id: string | null
   sandbox: boolean
   max_session_seconds: number
+}
+
+// 授業を作る環境。トップページで授業の前に選ぶ（授業の画面には、切り替えを置かない）
+export type EnvId = 'local' | 'demo'
+export interface EnvironmentInfo {
+  id: EnvId
+  label: string
+  description: string
+  available: boolean
+  note: string | null // 使えないときの理由
 }

@@ -15,6 +15,7 @@ from .mcp_sources import CONNECTOR_ID_PATTERN, ITEM_ID_PATTERN, MAX_QUERY_CHARS,
 
 
 Purpose = Literal["lesson", "weakness", "practice"]  # lesson_rules.PURPOSES と同じ
+Env = Literal["local", "demo"]  # 授業を作る環境。local = この PC のモデル（無料）/ demo = 本番前のデモ（Gemini・Omni・HeyGen。キーなしならモック）
 
 
 class Source(BaseModel):
@@ -59,6 +60,7 @@ class LessonRequest(BaseModel):
     """生徒が送れるのは、教材 DB にある単元の ID だけ（自由入力の文章は授業の入力に入らない）。"""
 
     unit_id: str = Field(pattern=UNIT_ID_PATTERN)
+    env: Env = "demo"
 
 
 class CurriculumUnit(BaseModel):
@@ -115,6 +117,7 @@ class McpLessonRequest(BaseModel):
     item_id: str = Field(pattern=ITEM_ID_PATTERN)
     media: Literal["video", "slides"] = "slides"
     purpose: Purpose = "lesson"
+    env: Env = "demo"
 
 
 class ChatRequest(BaseModel):
@@ -133,6 +136,13 @@ class ChatResponse(BaseModel):
     reply: str
 
 
+class Clip(BaseModel):
+    """事前に作った、口の同期つきの先生の動画。text と同じ台詞を読むときに、画面が再生する。"""
+
+    text: str
+    url: str
+
+
 class LessonView(BaseModel):
     id: str
     topic: str
@@ -149,6 +159,17 @@ class LessonView(BaseModel):
     video_url: str | None = None
     mock: bool = False
     message: str | None = None
+    clips: list[Clip] = []  # ローカル環境で、動画ができている台詞
+
+
+class EnvironmentView(BaseModel):
+    """トップページの切り替えに出す環境。接続先の URL などは含めない。"""
+
+    id: Env
+    label: str
+    description: str
+    available: bool
+    note: str | None = None  # 使えないときの理由
 
 
 class AvatarSession(BaseModel):

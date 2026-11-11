@@ -28,6 +28,7 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
   const [subject, setSubject] = useState<string | null>(null)
   const [grade, setGrade] = useState<GradeFilter>('すべて')
   const [unitId, setUnitId] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
 
   const load = () => {
     setLoadFailed(false)
@@ -42,6 +43,7 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
     setSubject(next)
     setGrade('すべて')
     setUnitId(null)
+    setQuery('')
   }
 
   const error = loadFailed && (
@@ -59,7 +61,7 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
       <section className="card picker" aria-label="授業の選択">
         <h2>どの教科を学ぶ？</h2>
         {error}
-        {!subjects && !loadFailed && <p className="muted">読み込み中…</p>}
+        {!subjects && !loadFailed && <p className="muted" role="status">読み込み中…</p>}
         <div className="tiles" role="group" aria-label="教科">
           {SUBJECTS.map((s) => {
             const count = subjects ? unitsOf(subjects, s).length : 0
@@ -115,7 +117,8 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
   // ② 単元を選ぶ
   const all = subjects ? unitsOf(subjects, subject) : []
   const counts = countByGrade(all)
-  const shown = filterUnits(all, grade)
+  const needle = query.trim().toLowerCase()
+  const shown = filterUnits(all, grade).filter((u) => !needle || `${u.title} ${u.summary}`.toLowerCase().includes(needle))
   const selected = shown.find((u) => u.id === unitId) ?? null
 
   return (
@@ -147,6 +150,16 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
           </button>
         ))}
       </div>
+
+      <input
+        type="search"
+        className="picker__search"
+        placeholder="単元をさがす（例: 光合成）"
+        aria-label="単元をさがす"
+        value={query}
+        disabled={busy}
+        onChange={(e) => setQuery(e.target.value)}
+      />
 
       {shown.length === 0 && <p className="muted">この条件の単元はまだありません。</p>}
       <ul className="units" role="radiogroup" aria-label="単元">

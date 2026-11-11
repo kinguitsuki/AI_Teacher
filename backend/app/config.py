@@ -23,8 +23,25 @@ class Settings(BaseSettings):
     chat_model: str = "gemini-3.5-flash-lite"  # 生徒との対話。低遅延・低コスト重視
     video_model: str = "gemini-omni-1.1-flash"  # Veo 3.1 は 2026-10-22 に停止済み。後継の Omni を使う
     video_resolution: str = "720p"
+    video_enabled: bool = True  # False なら、動画の生成を呼ばない（無料枠で授業だけ試すとき。映像なしで進む）
     video_timeout_seconds: float = 300
     agent_timeout_seconds: float = 120
+
+    # --- ローカル環境（この PC の Qwen など。Ollama・vLLM の OpenAI 互換 API）---
+    # トップページの「ローカル」で使う。無料で、キーも要らない。映像とアバターは使わない。接続先は運営者の設定だけ。
+    local_enabled: bool = True
+    local_llm_base_url: str = "http://127.0.0.1:11434/v1"
+    # Ollama の既定の文脈（4096 トークン）では授業のプロンプトが収まらない。docs/local-environment.md の手順で広げたモデルを使う
+    local_llm_model: str = "qwen3.5-9b-ja"
+    local_llm_api_key: SecretStr | None = None
+    local_llm_timeout_seconds: float = 300
+
+    # ローカル環境の先生（口の同期の動画。lipsink_talk）。作るのに音声の約 37 倍かかるので、事前に作る（scripts/prerender_clips.py）
+    lipsync_face_path: str | None = None  # 先生の顔画像（サンプル男性など）。未設定なら、イラストの先生
+    lipsync_url: str | None = None  # lipsink_talk のサーバー（例 http://127.0.0.1:8100）。事前に作るときだけ使う
+    lipsync_voice: str = "Microsoft Haruka Desktop"  # Windows の音声合成（SAPI）の声の名前
+    clip_dir: str = ".cache/clips"
+    local_lesson_cache_dir: str | None = ".cache/local-lessons"  # 同じ単元は同じ授業にする（事前に作った動画が使える）。空なら無効
 
     # --- HeyGen LiveAvatar ---
     heygen_api_key: SecretStr | None = None

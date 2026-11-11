@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { useAvatar } from '../hooks/useAvatar'
 import type { Phase } from '../lessonFlow'
-import type { Media, Slide } from '../types'
+import { api } from '../api'
+import type { EnvId, Media, Slide } from '../types'
 import { BrandMark } from './BrandMark'
+import { LessonProgress } from './LessonProgress'
 import { SlideBoard } from './SlideBoard'
 
 type Avatar = ReturnType<typeof useAvatar>
@@ -25,6 +27,9 @@ interface Props {
   onExit: () => void // 別の授業を選びに戻る
   screenShare: number // 資料の授業で、スライドが横幅に占める割合（%）。残りが先生（設定画面の値）
   onOpenSettings: () => void
+  env: EnvId // 授業を作った環境。local は、画像の先生（できていれば口の同期の動画）。外部のアバターには接続しない
+  clipSrc: string | null // ローカル環境で、いま再生する先生の動画（口の同期つき）
+  onClipEnded: () => void
 }
 
 const STATUS_TEXT: Record<Phase, string> = {
@@ -64,15 +69,21 @@ export function LessonStage({
   onExit,
   screenShare,
   onOpenSettings,
+  env,
+  clipSrc,
+  onClipEnded,
 }: Props) {
   const lessonVideo = useRef<HTMLVideoElement>(null)
+  const [portraitFailed, setPortraitFailed] = useState(false) // 先生の画像が設定されていないときは、イラストの先生
   const [replay, setReplay] = useState(false) // 授業のあとで「もう一度見る」ための表示切り替え
   const { mode, speaking, muted, notice } = avatar
 
   const isSlides = media === 'slides'
   const showLessonVideo = !isSlides && !!videoSrc && (phase === 'watching' || replay)
   const canReplay = !!videoSrc && (phase === 'explaining' || phase === 'qa' || phase === 'finished')
-  const canTalkToAvatar = mode === 'heygen' || mode === 'connecting'
+  const isLocal = env === 'local'
+  const canTalkToAvatar = !isLocal && (mode === 'heygen' || mode === 'connecting')
+  const showClip = isLocal && !!clipSrc && !showLessonVideo
 
   // 映像に切り替わったら頭から再生し、先生に戻ったら止める
   useEffect(() => {
@@ -120,7 +131,16 @@ export function LessonStage({
         {/* 先生（HeyGen のアバター。使えないときはイラスト）と、先生が話している内容の字幕（先生の真下） */}
         <div className="stage__teacher">
           <video ref={avatar.videoRef} className="stage__avatar" autoPlay playsInline hidden={showLessonVideo || mode !== 'heygen'} />
-          {!showLessonVideo && mode !== 'heygen' && (
+          {/* ローカル環境: 事前に作った口の同期の動画があれば、それを再生する（先生の映像と入れ替わる） */}
+          {showClip && (
+            <video key={clipSrc} className="stage__avatar stage__clip" src={clipSrc ?? undefined} autoPlay playsInline onEnded={onClipEnded} onError={onClipEnded} />
+          )}
+          {!showLessonVideo && !showClip && mode !== 'heygen' && isLocal && !portraitFailed && (
+            <div className={'teacher teacher--portrait' + (speaking ? ' teacher--speaking' : '')}>
+              <img src={api.portraitSrc()} alt="先生" onError={() => setPortraitFailed(true)} />
+            </div>
+          )}
+          {!showLessonVideo && !showClip && mode !== 'heygen' && (!isLocal || portraitFailed) && (
             <div className={'teacher' + (speaking ? ' teacher--speaking' : '')} aria-hidden="true">
               <BrandMark className="teacher__icon" />
               <span>先生</span>
@@ -173,7 +193,9 @@ export function LessonStage({
 
       {/* 画面の下: 字幕・状態・操作 */}
       <div className="stage__bottom">
+        <LessonProgress phase={phase} media={media} />
         <p role="status" className="stage__status">
+          {phase === 'planning' && <span className="spinner" aria-hidden="true" />}
           {STATUS_TEXT[phase]}
         </p>
         {notice && <p className="notice">{notice}</p>}
@@ -194,7 +216,7 @@ export function LessonStage({
             映像をもう一度見る
           </button>
         )}
-        <button type="button" onClick={onStop} disabled={!speaking}>
+        <button type="button" onClick={onStop} disabled={!speaking && !showClip}>
           話を止める
         </button>
         {canTalkToAvatar ? (
@@ -206,7 +228,7 @@ export function LessonStage({
               アバターを切断
             </button>
           </>
-        ) : (
+        ) : isLocal ? null : (
           <button type="button" onClick={() => void avatar.connect()}>
             アバターに接続
           </button>

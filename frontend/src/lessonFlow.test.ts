@@ -40,6 +40,7 @@ function view(overrides: Partial<LessonView> = {}): LessonView {
     video_url: null,
     mock: false,
     message: null,
+    clips: [],
     ...overrides,
   }
 }

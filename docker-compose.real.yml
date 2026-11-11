@@ -1,0 +1,17 @@
+# 本物のキー（backend/.env）で、Docker から動かすための上書き。docker-compose.yml と重ねて使う。
+#   docker compose -f docker-compose.yml -f docker-compose.real.yml up -d --build   → http://127.0.0.1:8080
+#   docker compose -f docker-compose.yml -f docker-compose.real.yml down            → 停止
+#
+# - キーは env_file でコンテナの「実行時の環境変数」として渡す。イメージには入らない
+#   （backend/.dockerignore が .env を除外している）。
+# - モックにするかは、アプリが決める: GOOGLE_API_KEY が無ければモック（授業はダミー）、あれば本物。
+#   MOCK_MODE=false を明示すると GOOGLE_API_KEY が必須になるため、docker-compose.yml の MOCK_MODE は消す。
+# - 直接起動（uvicorn / npm run dev）のバックエンドと同時には動かさない（アバターの接続が二重になる）。
+services:
+  backend:
+    env_file:
+      - path: ./backend/.env
+        required: true
+    # environment を丸ごと置き換える（元の MOCK_MODE: "true" を消す）
+    environment: !override
+      ALLOWED_HOSTS: "localhost,127.0.0.1"

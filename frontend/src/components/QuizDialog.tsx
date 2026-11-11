@@ -35,6 +35,22 @@ export function QuizDialog({ open, items, onClose, onFinish }: Props) {
   const item = items[state.index]
   const answered = state.picked !== null
 
+  // キー操作: 1〜9 で選択肢、Enter で次へ（ボタンにフォーカスがあるときは、ボタン本来の動きを優先する）
+  useEffect(() => {
+    if (!open || state.done) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const n = Number(e.key)
+      if (!answered && Number.isInteger(n) && n >= 1 && n <= (item?.choices.length ?? 0)) {
+        setState((s) => pick(s, items, n - 1))
+      } else if (answered && e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
+        setState((s) => next(s, items))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, state.done, answered, item, items])
+
   return (
     <dialog
       ref={dialog}
@@ -77,6 +93,9 @@ export function QuizDialog({ open, items, onClose, onFinish }: Props) {
                   disabled={answered}
                   onClick={() => setState((s) => pick(s, items, i))}
                 >
+                  <kbd className="choice__key" aria-hidden="true">
+                    {i + 1}
+                  </kbd>
                   {choice}
                 </button>
               )
@@ -100,6 +119,9 @@ export function QuizDialog({ open, items, onClose, onFinish }: Props) {
         <div className="quiz-dialog__body">
           <p className="quiz-dialog__score">
             <strong>{state.score}</strong> / {items.length} 問正解
+          </p>
+          <p className="quiz-dialog__praise">
+            {state.score === items.length ? '全問正解！すばらしい！' : state.score * 2 >= items.length ? 'よくできました。間違えた問題を見直そう。' : 'もう一度授業を見直して、再挑戦しよう。'}
           </p>
           <ol className="quiz-dialog__recap">
             {items.map((q, i) => (
