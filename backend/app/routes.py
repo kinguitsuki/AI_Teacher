@@ -60,10 +60,29 @@ class Services:
     mcp: McpHub
     local_responder: ChatResponder | None = None  # ローカル環境の会話。無効なら None
     clips: ClipStore | None = None
+    demo_runtime: bool = False
 
 
 def get_services(request: Request) -> Services:
+    mode = request.headers.get("X-Runtime-Mode") or request.query_params.get("runtime", "demo")
+    if mode not in ("demo", "production"):
+        raise HTTPException(400, "利用モードが不正です")
+    if mode == "demo":
+        if not hasattr(request.app.state, "demo_services"):
+            from .main import build_services
+            settings = request.app.state.settings.model_copy(update={
+                "mock_mode": True, "google_api_key": None, "heygen_api_key": None,
+                "local_enabled": False, "mcp_connectors_path": None,
+                "video_cache_dir": services_cache(request),
+            })
+            request.app.state.demo_services = build_services(settings)
+            request.app.state.demo_services.demo_runtime = True
+        return request.app.state.demo_services
     return request.app.state.services
+
+
+def services_cache(request: Request) -> str:
+    return str(request.app.state.settings.video_cache_dir) + "/demo"
 
 
 Deps = Annotated[Services, Depends(get_services)]
@@ -262,7 +281,7 @@ async def get_clip(key: Annotated[str, Path(pattern=CLIP_KEY_PATTERN)], services
 
 @router.post("/avatar/session", dependencies=Guarded)
 async def avatar_session(services: Deps, env: Env = "demo") -> AvatarSession:
-    if env == "local":
+    if env == "local" or services.demo_runtime:
         return AvatarSession(mock=True)  # ローカル環境は、外部サービスへ接続しない。先生はブラウザの音声で話す
     try:
         return await heygen.create_session(services.settings)

@@ -133,7 +133,7 @@ def create_app(settings: Settings | None = None, **overrides) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.origins,  # ワイルドカードは使わない
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type", "X-Demo-Code"],
+        allow_headers=["Content-Type", "X-Demo-Code", "X-Runtime-Mode"],
         allow_credentials=False,
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.hosts)

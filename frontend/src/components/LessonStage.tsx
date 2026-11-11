@@ -102,13 +102,6 @@ export function LessonStage({
     setReplay(false)
   }
 
-  const togglePlay = () => {
-    const video = lessonVideo.current
-    if (!video) return
-    if (video.paused) void video.play().catch(() => undefined)
-    else video.pause()
-  }
-
   return (
     <section
       className={'stage' + (isSlides ? ' stage--slides' : ' stage--video')}
@@ -142,8 +135,9 @@ export function LessonStage({
           )}
           {!showLessonVideo && !showClip && mode !== 'heygen' && (!isLocal || portraitFailed) && (
             <div className={'teacher' + (speaking ? ' teacher--speaking' : '')} aria-hidden="true">
-              <BrandMark className="teacher__icon" />
-              <span>先生</span>
+              <span className="teacher__avatar"><BrandMark className="teacher__icon" /></span>
+              <span className="teacher__name">AI 先生</span>
+              <span className="teacher__hint">{phase === 'planning' ? 'あなたの授業を準備しています' : speaking ? '一緒に、ひとつずつ学ぼう' : '気になることは、いつでも聞いてね'}</span>
             </div>
           )}
           {!showLessonVideo && caption && (
@@ -160,9 +154,9 @@ export function LessonStage({
             className="stage__lesson"
             src={videoSrc}
             playsInline
-            title="クリックで一時停止・再生"
+            controls
+            aria-label="授業の映像"
             hidden={!showLessonVideo}
-            onClick={togglePlay}
             onEnded={handleEnded}
             onError={handleEnded} // 読み込めなかったときも、授業が止まらないよう先生に戻る
           />

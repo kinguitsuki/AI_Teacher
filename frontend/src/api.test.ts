@@ -82,7 +82,7 @@ describe('api クライアント', () => {
   it('動画の URL を組み立てる。動画がなければ null', () => {
     const base = { video_url: null } as never
     expect(api.videoSrc(base)).toBeNull()
-    expect(api.videoSrc({ video_url: '/api/lessons/x/video' } as never)).toBe('/api/lessons/x/video')
+    expect(api.videoSrc({ video_url: '/api/lessons/x/video' } as never)).toBe('/api/lessons/x/video?runtime=demo')
   })
 })
 

@@ -10,6 +10,7 @@ export interface MicState {
 }
 
 interface Props {
+  hidden?: boolean
   enabled: boolean // 授業ができていれば質問できる
   busy: boolean // 先生が答えを考えている間
   reply: string | null // 先生の最新の返答（入力欄の上に出す）
@@ -30,7 +31,7 @@ function MicIcon() {
 }
 
 /** 授業の画面の右下。「会話を見る」の左に質問欄とマイクがあり、パネルを開かなくても先生に質問できる。 */
-export function AskBar({ enabled, busy, reply, unread, mic, onSend, onDismissReply, onOpenChat }: Props) {
+export function AskBar({ hidden = false, enabled, busy, reply, unread, mic, onSend, onDismissReply, onOpenChat }: Props) {
   const [text, setText] = useState('')
   const listening = mic?.kind === 'browser' && mic.active
 
@@ -46,7 +47,7 @@ export function AskBar({ enabled, busy, reply, unread, mic, onSend, onDismissRep
     ? '授業が始まると質問できます'
     : listening
       ? `聞いています… ${mic?.interim ?? ''}`
-      : '先生に質問してみよう（声でもOK）'
+      : '気になることを先生に聞こう'
 
   const micLabel =
     mic?.kind === 'heygen'
@@ -58,7 +59,7 @@ export function AskBar({ enabled, busy, reply, unread, mic, onSend, onDismissRep
         : '声で質問する'
 
   return (
-    <div className="askbar">
+    <div className="askbar" hidden={hidden}>
       {(busy || reply || mic?.error) && (
         <div className={'askbar__reply' + (!busy && !reply ? ' askbar__reply--error' : '')} role="status">
           {(busy || reply) && <strong>先生</strong>}

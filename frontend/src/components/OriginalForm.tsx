@@ -34,7 +34,7 @@ export function OriginalForm({ busy, onBack, onSubmit }: Props) {
           <span className="tile__icon">
             <SubjectIcon subject="オリジナル" />
           </span>
-          <h2>オリジナルの授業</h2>
+          <h1>自分の教材で学ぶ</h1>
         </div>
         <button type="button" disabled={busy} onClick={onBack}>
           ← 教科を選びなおす

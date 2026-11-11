@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
-import { ApiError, api, setAccessCode, setEnvironment } from './api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError, api, setAccessCode, setEnvironment, setRuntimeMode } from './api'
 import { AskBar, type MicState } from './components/AskBar'
 import { SettingsDialog } from './components/SettingsDialog'
 import type { StartRequest } from './components/CurriculumPicker'
@@ -10,6 +10,7 @@ import { LessonNotes } from './components/LessonNotes'
 import { LessonStage } from './components/LessonStage'
 import { QuizDialog } from './components/QuizDialog'
 import { BrandMark } from './components/BrandMark'
+import { UiIcon } from './components/UiIcon'
 import { EnvSwitch } from './components/EnvSwitch'
 import { loadEnv, saveEnv } from './environment'
 import { CurriculumPicker } from './components/CurriculumPicker'
@@ -32,13 +33,24 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false)
   const [quizOpen, setQuizOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
+  const chatDialog = useRef<HTMLDialogElement>(null)
   const [seenCount, setSeenCount] = useState(0) // 会話パネルを最後に見た時点のメッセージ数
   const [settings, setSettings] = useState<Settings>(() => loadSettings())
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [runtime, setRuntime] = useState<'demo' | 'production'>('demo')
   const [lastReply, setLastReply] = useState<string | null>(null) // 先生の最新の返答（質問欄の上に出す）
   const [slideIndex, setSlideIndex] = useState(-1) // 資料の授業で、いま出しているスライド（-1 は、はじめの画面）
   const [error, setError] = useState<string | null>(null)
   const [clipSrc, setClipSrc] = useState<string | null>(null) // ローカル環境で、いま再生する先生の動画
+  useEffect(() => {
+    const dialog = chatDialog.current
+    if (!dialog) return
+    if (chatOpen && !dialog.open) dialog.showModal()
+    if (!chatOpen && dialog.open) {
+      dialog.close()
+      document.querySelector<HTMLButtonElement>('.chat-fab')?.focus()
+    }
+  }, [chatOpen])
   // 授業を作る環境。トップページで授業の前に選ぶ（授業の画面には、切り替えを出さない）
   const [env, setEnv] = useState<EnvId>(() => {
     const saved = loadEnv()
@@ -236,7 +248,7 @@ export default function App() {
   const home = flow.phase === 'idle'
 
   return (
-    <main className={'app' + (home ? ' app--home' : ' app--lesson')}>
+    <main className={'app' + (home ? ' app--home' : ' app--lesson') + (chatOpen ? ' app--chat-open' : '')}>
       {error && (
         <p role="alert" className="notice notice--error notice--dismissible">
           <span>{error}</span>
@@ -248,37 +260,32 @@ export default function App() {
 
       {home ? (
         <>
-          <button type="button" className="home__settings" onClick={() => setSettingsOpen(true)}>
-            設定
-          </button>
-          <header className="home__header">
-            <span className="home__logo">
-              <BrandMark />
-            </span>
-            <h1>AI 先生</h1>
-            <p className="muted">教科と単元を選ぶと、アバターの先生が授業をして、実験や歴史の場面を映像で見せてくれます。</p>
-            <ul className="home__chips" aria-label="できること">
-              <li>映像で学ぶ</li>
-              <li>資料で学ぶ</li>
-              <li>声で質問</li>
-              <li>弱点を補強</li>
-            </ul>
+          <a className="skip-link" href="#curriculum">授業の選択へスキップ</a>
+          <header className="home-nav">
+            <a className="home-brand" href="./" aria-label="AI先生 ホーム">
+              <span className="home__logo"><BrandMark /></span>
+              <span>AI 先生<small>学ぶって、おもしろい。</small></span>
+            </a>
+            <div className="home-nav__right">
+              <span className="home-nav__label"><UiIcon name="book" /> あなたの学びの教室</span>
+              <button type="button" className="home__settings" onClick={() => setSettingsOpen(true)}>
+                <UiIcon name="settings" /> 設定
+              </button>
+            </div>
           </header>
-          <EnvSwitch value={env} disabled={submitting} onChange={chooseEnv} />
-          <CurriculumPicker busy={submitting} onSubmit={startLesson} />
-          <details className="access">
-            <summary>デモ用アクセスコード（設定されている場合のみ）</summary>
-            <p className="muted">
-              公開デモで、AI の利用料を守るための合言葉です。サーバー側で設定されているときだけ必要で、
-              手元で試すだけなら空のままで使えます。
-            </p>
-            <input
-              type="password"
-              aria-label="アクセスコード"
-              autoComplete="off"
-              onChange={(e) => setAccessCode(e.target.value)}
-            />
-          </details>
+          <CurriculumPicker key={runtime} busy={submitting} onSubmit={startLesson} />
+          <footer className="home-footer">
+            <span><BrandMark /> 好奇心から、はじめよう。</span>
+            <details className="access">
+              <summary>{runtime === 'demo' ? 'デモ環境（API消費なし）' : '本番環境'} ・利用設定</summary>
+              <div className="access__body">
+                <EnvSwitch key={runtime} value={env} disabled={submitting} onChange={chooseEnv} />
+                <label htmlFor="access-code">アクセスコード <span className="muted">（必要な場合のみ）</span></label>
+                <input id="access-code" type="password" autoComplete="off" placeholder="コードを入力" onChange={(e) => setAccessCode(e.target.value)} />
+                <p className="muted">案内されたコードがある場合に入力してください。</p>
+              </div>
+            </details>
+          </footer>
         </>
       ) : (
         <>
@@ -310,27 +317,35 @@ export default function App() {
           />
 
           {/* パネルを開かなくても質問できる欄（パネルを開いている間は、パネルの中の入力欄を使う） */}
-          {!chatOpen && (
-            <AskBar
-              enabled={!!lesson}
-              busy={chatBusy}
-              reply={lastReply}
-              unread={unread}
-              mic={mic}
-              onSend={(text) => void askTeacher(text)}
-              onDismissReply={() => {
-                setLastReply(null)
-                speech.clearError()
-              }}
-              onOpenChat={toggleChat}
-            />
-          )}
+          <AskBar
+            hidden={chatOpen}
+            enabled={!!lesson}
+            busy={chatBusy}
+            reply={lastReply}
+            unread={unread}
+            mic={mic}
+            onSend={(text) => void askTeacher(text)}
+            onDismissReply={() => {
+              setLastReply(null)
+              speech.clearError()
+            }}
+            onOpenChat={toggleChat}
+          />
 
-          {/* 閉じていても外さず hidden にする（入力途中の文字を失わないため） */}
-          <aside id="dialogue-panel" className="drawer" aria-label="先生との会話" hidden={!chatOpen}>
+          {/* 閉じてもマウントを保って下書きを残す。dialog がフォーカスと Escape を管理する。 */}
+          <dialog
+            ref={chatDialog}
+            id="dialogue-panel"
+            className="drawer"
+            aria-labelledby="dialogue-title"
+            onCancel={(event) => {
+              event.preventDefault()
+              toggleChat()
+            }}
+          >
             <div className="drawer__bar">
-              <h2>先生との会話</h2>
-              <button type="button" onClick={toggleChat}>
+              <h2 id="dialogue-title">先生との会話</h2>
+              <button type="button" autoFocus onClick={toggleChat}>
                 閉じる
               </button>
             </div>
@@ -342,7 +357,7 @@ export default function App() {
               onSend={(text) => void askTeacher(text)}
             />
             <LessonNotes view={view} phase={flow.phase} />
-          </aside>
+          </dialog>
 
           <QuizDialog
             open={quizOpen}
@@ -354,6 +369,14 @@ export default function App() {
       )}
 
       <SettingsDialog
+        runtimeMode={runtime}
+        runtimeDisabled={!home || submitting}
+        onRuntimeMode={(mode) => {
+          setRuntimeMode(mode)
+          setRuntime(mode)
+          chooseEnv('demo')
+          void avatar.disconnect()
+        }}
         open={settingsOpen}
         settings={settings}
         onChange={(next) => {

@@ -10,6 +10,9 @@ import {
 } from '../settings'
 
 interface Props {
+  runtimeMode: 'demo' | 'production'
+  onRuntimeMode: (mode: 'demo' | 'production') => void
+  runtimeDisabled: boolean
   open: boolean
   settings: Settings
   onChange: (settings: Settings) => void
@@ -17,7 +20,7 @@ interface Props {
 }
 
 /** 設定画面。スライドと先生の幅の比を、スライダーで変える（変更はすぐ画面に反映され、ブラウザに保存される）。 */
-export function SettingsDialog({ open, settings, onChange, onClose }: Props) {
+export function SettingsDialog({ open, settings, onChange, onClose, runtimeMode, onRuntimeMode, runtimeDisabled }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -47,6 +50,12 @@ export function SettingsDialog({ open, settings, onChange, onClose }: Props) {
       </header>
 
       <div className="settings-dialog__body">
+        <fieldset className="media-choice" disabled={runtimeDisabled}>
+          <legend>利用モード</legend>
+          <label><input type="radio" name="runtime" checked={runtimeMode === 'demo'} onChange={() => onRuntimeMode('demo')} /><span>デモ環境<span className="muted">サンプル授業とブラウザ音声。HeyGen・Gemini APIを呼びません。</span></span></label>
+          <label><input type="radio" name="runtime" checked={runtimeMode === 'production'} onChange={() => onRuntimeMode('production')} /><span>本番環境<span className="muted">サーバーに設定したAI・HeyGenを利用します。API利用料が発生する場合があります。</span></span></label>
+        </fieldset>
+        <p className="muted">起動時は必ずデモ環境です。切り替えは授業を終了してから行えます。</p>
         <label htmlFor="screen-share">
           <strong>スライドと先生の幅の比</strong>
         </label>
