@@ -268,15 +268,24 @@ export default function App() {
             </a>
             <div className="home-nav__right">
               <span className="home-nav__label"><UiIcon name="book" /> あなたの学びの教室</span>
+              <button type="button" className={'runtime-chip runtime-chip--' + runtime} onClick={() => setSettingsOpen(true)} aria-label={`利用モード: ${runtime === 'demo' ? 'デモ環境' : '本番環境'}。設定を開く`}>
+                <span aria-hidden="true" />{runtime === 'demo' ? 'デモ環境' : '本番環境'}
+              </button>
               <button type="button" className="home__settings" onClick={() => setSettingsOpen(true)}>
                 <UiIcon name="settings" /> 設定
               </button>
             </div>
           </header>
+          {runtime === 'production' && (
+            <p className="runtime-notice" role="status">
+              本番環境を使用中です。授業の生成にはAPI利用料が発生する場合があります。
+              <a href="#access-settings">アクセスコードと環境を確認</a>
+            </p>
+          )}
           <CurriculumPicker key={runtime} busy={submitting} onSubmit={startLesson} />
           <footer className="home-footer">
             <span><BrandMark /> 好奇心から、はじめよう。</span>
-            <details className="access">
+            <details id="access-settings" key={runtime} className="access" open={runtime === 'production' ? true : undefined}>
               <summary>{runtime === 'demo' ? 'デモ環境（API消費なし）' : '本番環境'} ・利用設定</summary>
               <div className="access__body">
                 <EnvSwitch key={runtime} value={env} disabled={submitting} onChange={chooseEnv} />
@@ -295,6 +304,7 @@ export default function App() {
             phase={flow.phase}
             videoSrc={view ? api.videoSrc(view) : null}
             videoPreparing={videoPreparing}
+            statusMessage={view?.message ?? null}
             caption={caption}
             canQuiz={canQuiz}
             heading={{

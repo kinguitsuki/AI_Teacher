@@ -14,6 +14,7 @@ interface Props {
   phase: Phase
   videoSrc: string | null // 授業の映像（できていれば）
   videoPreparing: boolean // 映像を生成中か
+  statusMessage: string | null
   caption: string | null // 先生がいま話している内容（字幕）
   canQuiz: boolean
   heading: { label: string; title: string } // 画面の上に出す教科・学年と題名
@@ -56,6 +57,7 @@ export function LessonStage({
   phase,
   videoSrc,
   videoPreparing,
+  statusMessage,
   caption,
   canQuiz,
   heading,
@@ -188,10 +190,13 @@ export function LessonStage({
       {/* 画面の下: 字幕・状態・操作 */}
       <div className="stage__bottom">
         <LessonProgress phase={phase} media={media} />
-        <p role="status" className="stage__status">
-          {phase === 'planning' && <span className="spinner" aria-hidden="true" />}
+        <p role="status" className="stage__status" aria-live="polite">
+          {(phase === 'planning' || phase === 'waiting_video') && <span className="spinner" aria-hidden="true" />}
           {STATUS_TEXT[phase]}
         </p>
+        {(phase === 'failed' || phase === 'refused') && (
+          <p className="stage__recovery" role="alert">{statusMessage && `${statusMessage} `}{phase === 'failed' ? '通信状況を確認し、別の授業を選んで再度お試しください。' : '別のテーマを選んでお試しください。'}</p>
+        )}
         {notice && <p className="notice">{notice}</p>}
 
         <div className="stage__controls">
