@@ -143,7 +143,7 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
   const counts = countByGrade(all)
   const needle = query.trim().toLowerCase()
   const shown = filterUnits(all, grade).filter((u) => !needle || `${u.title} ${u.summary}`.toLowerCase().includes(needle))
-  const selected = shown.find((u) => u.id === unitId) ?? null
+  const selected = all.find((u) => u.id === unitId) ?? null
 
   return (
     <section id="curriculum" ref={sectionRef} tabIndex={-1} className="card picker picker--detail" aria-label="授業の選択">
@@ -207,7 +207,7 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
       </ul>
 
       <div className="picker__actions">
-        <div className="picker__selection" aria-live="polite"><span className="muted">{selected ? '選択中の単元' : '学びたい単元をひとつ選びましょう'}</span>{selected && <strong>{selected.title}</strong>}</div>
+        <div className="picker__selection" aria-live="polite"><span className="muted">{selected ? '選択中の単元' : '学びたい単元をひとつ選びましょう'}</span>{selected && <strong>{selected.grade} ・ {selected.title} ・ {selected.media === 'video' ? '映像' : '資料'}</strong>}</div>
         <button type="button" className="primary" disabled={busy || !selected} onClick={() => selected && onSubmit({ unitId: selected.id })}>
           {busy ? '準備中…' : '授業を始める'} <UiIcon name="arrow" />
         </button>
