@@ -215,3 +215,9 @@ input::placeholder,textarea::placeholder { color: var(--muted); opacity: .85; }
 .notebook__where, .notebook__hint, .notebook__empty { font-size: .75rem; }
 .notebook__list li { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; font-size: .85rem; }
 .notebook__clear { background: transparent; border-color: transparent; color: var(--muted); font-size: .75rem; text-decoration: underline; }
+
+/* 保存した授業・お気に入り */
+.saved-item { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.saved-item__remove { background: transparent; border-color: transparent; color: var(--muted); font-size: .78rem; text-decoration: underline; }
+.favorite--on { color: #b7791f; border-color: #f3d58a; background: #fff8e6; }
+@media (prefers-color-scheme: dark) { .favorite--on { color: #f3c969; border-color: #6b5a22; background: #3a3016; } }

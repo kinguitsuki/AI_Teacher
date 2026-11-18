@@ -52,5 +52,9 @@ Google AI Challenge（締切 2026-11-30）応募作。HeyGen のアバター先�
   閉じるときの DELETE は送らない（`terminate_on_close=False`。待つと 5 秒かかるサーバーがある）。モックはプロセス内のデモ MCP サーバー（`mcp_demo.py`）。
 - 声での質問: HeyGen 接続中はアバターのマイク、それ以外は `speechInput.ts`（Web Speech API・1 回ずつ。常時聞かない＝先生の声を拾わない）。
   スライドと先生の幅の比は `settings.ts`（localStorage）→ `LessonStage` が CSS 変数 `--screen-fr` / `--teacher-fr` で渡す。
+- **間違いノート**（`frontend/src/notebook.ts`・`POST /api/notebook-lessons`）と**お気に入り**（`savedLessons.ts`・`POST /api/saved-lessons`）は、
+  **ブラウザだけ**に保存する（localStorage / IndexedDB。シングルアカウント。サーバーには保存しない）。サーバーへ送り返す内容は外部のデータとして、
+  大きさ・形・安全フィルター・`sanitize_lesson` を通す（`notebook.py`・`saved.py`）。補強授業は自動では始まらない（ループを学習者が止められる）。
+  お気に入りの映像はブラウザが持つ `blob:`。サーバーの `video_url` と取り違えない（`api.videoSrc`、App の `localVideo`）。
 - モックモードでも動画をキャッシュへ書く。Docker は読み取り専用なので、`/app/.cache` の tmpfs に `mode=1777` が必要（非 root が書けない）。
 - モック映像 `backend/app/assets/mock_lesson.mp4` は、Edge の MediaRecorder で作った差し替え可能なダミー。

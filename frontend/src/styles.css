@@ -1508,3 +1508,16 @@ footer {
 .notebook__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
 .notebook__hint { flex: 1; min-width: 12em; }
 .notebook__clear { margin-left: auto; }
+
+/* ---- 保存した授業（お気に入り）・新規／既存の選択 ---- */
+.source-choice { display: grid; gap: 14px; }
+.saved-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.saved-item { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 14px 16px; }
+.saved-item__body { flex: 1; min-width: 14em; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.saved-item__meta { font-size: .78rem; }
+.favorite { display: inline-flex; align-items: center; gap: 6px; }
+.favorite .ui-icon { width: 16px; height: 16px; }
+.favorite--on .ui-icon { fill: currentColor; }
+.notebook__media { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.notebook__media .tab { display: inline-flex; align-items: center; gap: 6px; }
+.notebook__media .ui-icon { width: 16px; height: 16px; }

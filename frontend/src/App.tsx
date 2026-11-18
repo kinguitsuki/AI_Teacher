@@ -16,6 +16,7 @@ import { loadEnv, saveEnv } from './environment'
 import { CurriculumPicker } from './components/CurriculumPicker'
 import { NotebookPanel } from './components/NotebookPanel'
 import { applyResults, loadNotebook, saveNotebook, toQuizItems, toRequestItems, type NotebookEntry } from './notebook'
+import { SavedLimitError, browserStore, saveLesson, toRestoreBody, type SavedLesson, type SavedStore } from './savedLessons'
 import { useAvatar } from './hooks/useAvatar'
 import { useLessonPolling } from './hooks/useLessonPolling'
 import { initialFlowState, step, type FlowEvent, type FlowState } from './lessonFlow'
@@ -54,6 +55,21 @@ export default function App() {
     setNotebook(next)
     saveNotebook(next)
   }
+  // お気に入りの授業（内容と映像。このブラウザの IndexedDB にだけ保存）。IndexedDB が使えない環境では、保存先は null
+  const savedStore = useRef<SavedStore | null | undefined>(undefined)
+  const getSavedStore = () => (savedStore.current === undefined ? (savedStore.current = browserStore()) : savedStore.current)
+  const [saved, setSaved] = useState<SavedLesson[]>([])
+  const [favoriteBusy, setFavoriteBusy] = useState(false)
+  const [favoriteKey, setFavoriteKey] = useState<string | null>(null) // 保存した授業を開いているときの、その保存の id
+  const localVideo = useRef<string | null>(null) // 保存してあった映像の blob: URL（サーバーの映像の代わりに再生する）
+  const refreshSaved = useCallback(async () => {
+    try {
+      setSaved((await getSavedStore()?.list()) ?? [])
+    } catch {
+      setSaved([])
+    }
+  }, [])
+  useEffect(() => void refreshSaved(), [refreshSaved])
   useEffect(() => {
     const dialog = chatDialog.current
     if (!dialog) return
@@ -215,8 +231,10 @@ export default function App() {
   const onSnapshot = useCallback(
     (latest: LessonView) => {
       clipsRef.current = new Map((latest.clips ?? []).map((c) => [c.text, c]))
-      setView(latest)
-      send({ type: 'snapshot', view: latest })
+      // 保存してあった映像があれば、サーバーの映像の代わりにそれを使う（サーバーは映像を作り直さない）
+      const patched = localVideo.current ? { ...latest, video_status: 'ready' as const, video_url: localVideo.current } : latest
+      setView(patched)
+      send({ type: 'snapshot', view: patched })
     },
     [send],
   )
@@ -228,6 +246,9 @@ export default function App() {
     stopTalking()
     lessonId.current = null
     setRetest(null)
+    if (localVideo.current) URL.revokeObjectURL(localVideo.current)
+    localVideo.current = null
+    setFavoriteKey(null)
     setView(null)
     setSlideIndex(-1)
     setLastReply(null)
@@ -246,7 +267,7 @@ export default function App() {
   }
   const unread = chatOpen ? 0 : Math.max(0, messages.length - seenCount)
 
-  const startLesson = async (request: StartRequest | { notebook: NotebookEntry[] }) => {
+  const startLesson = async (request: StartRequest) => {
     setError(null)
     resetLesson()
     send({ type: 'start' })
@@ -254,14 +275,21 @@ export default function App() {
     void avatar.connect() // 未接続ならここで接続する（授業の設計と並行して進める）
     if ('notebook' in request) setRetest(toQuizItems(request.notebook)) // 授業のあとの再テストに使う（resetLesson のあとに置く）
     try {
-      const created =
-        'notebook' in request
-          ? await api.createNotebookLesson(toRequestItems(request.notebook))
-          : 'unitId' in request
-            ? await api.createLesson(request.unitId)
-            : 'mcp' in request
-              ? await api.createMcpLesson(request.mcp.itemId, request.mcp.media, request.mcp.purpose)
-              : await api.createOriginalLesson(request.original.file, request.original.media, request.original.minutes, request.original.purpose, request.original.focus)
+      let created: LessonView
+      if ('saved' in request) {
+        // お気に入りの授業を見返す: 内容をサーバーへ登録し直す。映像は、このブラウザに保存してあるものを再生する
+        created = await api.restoreSavedLesson(toRestoreBody(request.saved, envRef.current))
+        if (request.saved.video) localVideo.current = URL.createObjectURL(request.saved.video)
+        setFavoriteKey(request.saved.id)
+      } else if ('notebook' in request) {
+        created = await api.createNotebookLesson(toRequestItems(request.notebook), request.media)
+      } else if ('unitId' in request) {
+        created = await api.createLesson(request.unitId)
+      } else if ('mcp' in request) {
+        created = await api.createMcpLesson(request.mcp.itemId, request.mcp.media, request.mcp.purpose)
+      } else {
+        created = await api.createOriginalLesson(request.original.file, request.original.media, request.original.minutes, request.original.purpose, request.original.focus)
+      }
       lessonId.current = created.id
       setView(created)
       poll.start(created.id)
@@ -271,6 +299,45 @@ export default function App() {
       send({ type: 'reset' })
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  // お気に入り: 授業の準備が終わってから、保存・解除できる。保存済みなら解除する
+  const favoriteId = favoriteKey ?? view?.id ?? null
+  const toggleFavorite = async () => {
+    const store = getSavedStore()
+    if (!store || !view || !favoriteId || favoriteBusy) return
+    setFavoriteBusy(true)
+    try {
+      if (saved.some((s) => s.id === favoriteId)) {
+        await store.remove(favoriteId)
+      } else {
+        const src = api.videoSrc(view)
+        await saveLesson(
+          store,
+          favoriteId,
+          view,
+          async () => {
+            const response = await fetch(src ?? '')
+            if (!response.ok) throw new Error('video')
+            return response.blob()
+          },
+          Date.now(),
+        )
+      }
+      await refreshSaved()
+    } catch (e) {
+      setError(e instanceof SavedLimitError ? e.message : '保存できませんでした。ブラウザの空き容量を確認してください。')
+    } finally {
+      setFavoriteBusy(false)
+    }
+  }
+  const removeSaved = async (item: SavedLesson) => {
+    try {
+      await getSavedStore()?.remove(item.id)
+      await refreshSaved()
+    } catch {
+      setError('削除できませんでした。')
     }
   }
 
@@ -341,7 +408,10 @@ export default function App() {
             </p>
           )}
           <CurriculumPicker key={runtime} busy={submitting} pdfSupported={runtime === 'production' && env === 'demo'} onSubmit={startLesson}
-            notebook={<NotebookPanel entries={notebook} busy={submitting} onStart={(picked) => void startLesson({ notebook: picked })} onClear={() => updateNotebook([])} />}
+            saved={saved}
+            savedAvailable={getSavedStore() !== null}
+            onRemoveSaved={(item) => void removeSaved(item)}
+            notebook={<NotebookPanel entries={notebook} busy={submitting} onStart={(picked, media) => void startLesson({ notebook: picked, media })} onClear={() => updateNotebook([])} />}
           />
           <footer className="home-footer">
             <span><BrandMark /> 好奇心から、はじめよう。</span>
@@ -386,6 +456,11 @@ export default function App() {
             env={env}
             clipSrc={clipSrc}
             onClipEnded={() => clipDone.current?.()}
+            favorite={
+              view?.status === 'ready' && getSavedStore()
+                ? { saved: saved.some((s) => s.id === favoriteId), busy: favoriteBusy, onToggle: () => void toggleFavorite() }
+                : null
+            }
           />
 
           {/* 先生との1:1の会話欄。隣のボタンで履歴を開く。 */}

@@ -5,6 +5,7 @@ import { api } from '../api'
 import type { EnvId, Media, Slide } from '../types'
 import { BrandMark } from './BrandMark'
 import { LessonProgress } from './LessonProgress'
+import { UiIcon } from './UiIcon'
 import { SlideBoard } from './SlideBoard'
 
 type Avatar = ReturnType<typeof useAvatar>
@@ -33,6 +34,8 @@ interface Props {
   env: EnvId // 授業を作った環境。local は、画像の先生（できていれば口の同期の動画）。外部のアバターには接続しない
   clipSrc: string | null // ローカル環境で、いま再生する先生の動画（口の同期つき）
   onClipEnded: () => void
+  /** お気に入り（授業の準備が終わってから出す）。null なら出さない */
+  favorite: { saved: boolean; busy: boolean; onToggle: () => void } | null
 }
 
 const STATUS_TEXT: Record<Phase, string> = {
@@ -78,6 +81,7 @@ export function LessonStage({
   env,
   clipSrc,
   onClipEnded,
+  favorite,
 }: Props) {
   const lessonVideo = useRef<HTMLVideoElement>(null)
   const [portraitFailed, setPortraitFailed] = useState(false) // 先生の画像が設定されていないときは、イラストの先生
@@ -183,6 +187,11 @@ export function LessonStage({
           </div>
         </div>
         <div className="stage__actions">
+          {favorite && (
+            <button type="button" className={'favorite' + (favorite.saved ? ' favorite--on' : '')} aria-pressed={favorite.saved} disabled={favorite.busy} onClick={favorite.onToggle}>
+              <UiIcon name="star" /> {favorite.busy ? '保存中…' : favorite.saved ? 'お気に入り済み' : 'お気に入りに保存'}
+            </button>
+          )}
           <button type="button" onClick={onOpenSettings}>
             設定
           </button>
