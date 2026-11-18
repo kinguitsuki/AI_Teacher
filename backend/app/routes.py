@@ -21,6 +21,8 @@ from .lesson_rules import MAX_MINUTES, MIN_MINUTES, MINUTES_STEP
 from .lessons import LessonStore
 from .mcp_sources import McpError, McpHub
 from .notebook import NOTEBOOK_SOURCE, to_material
+from .saved import SavedLessonError
+from .saved import prepare as prepare_saved_lesson
 from .scenario import MAX_UPLOAD_BYTES, ScenarioError, parse_upload
 from .schemas import (
     AvatarSession,
@@ -40,6 +42,7 @@ from .schemas import (
     McpSearchResponse,
     NotebookLessonRequest,
     Purpose,
+    SavedLessonRequest,
 )
 from .security import enforce_access_code, enforce_rate_limit
 from .services import heygen
@@ -245,6 +248,28 @@ async def create_notebook_lesson(body: NotebookLessonRequest, services: Deps) ->
     return services.store.view(
         services.store.create_from_material(NOTEBOOK_SOURCE, to_material(body.items), body.media, "weakness", body.env)
     )
+
+
+@router.post("/saved-lessons", status_code=status.HTTP_201_CREATED, dependencies=[Depends(enforce_rate_limit)])
+async def restore_saved_lesson(body: SavedLessonRequest, services: Deps) -> LessonView:
+    """お気に入りの授業を、もう一度見られるように登録する。サーバーは保存せず、授業の生成も動画の生成も行わない
+    （費用がかからないので、アクセスコードは不要。レート制限だけ付ける）。内容は外部のデータとして検証し直す。"""
+    _require_env(services, body.env)
+    try:
+        lesson = prepare_saved_lesson(body.lesson, body.media, body.purpose)
+    except SavedLessonError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
+    record = services.store.restore(
+        topic=body.topic,
+        subject=body.subject,
+        grade=body.grade,
+        media=body.media,
+        purpose=body.purpose,
+        references=body.references,
+        lesson=lesson,
+        env=body.env,
+    )
+    return services.store.view(record)
 
 
 @router.post("/original-lessons", status_code=status.HTTP_202_ACCEPTED, dependencies=Guarded)

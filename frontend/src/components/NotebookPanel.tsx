@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { LESSON_MAX, pickForLesson, topicsOf, type NotebookEntry } from '../notebook'
+import type { Media } from '../types'
 import { UiIcon } from './UiIcon'
 
 interface Props {
   entries: NotebookEntry[]
   busy: boolean
-  onStart: (picked: NotebookEntry[]) => void
+  onStart: (picked: NotebookEntry[], media: Media) => void
   onClear: () => void
 }
 
@@ -15,6 +16,7 @@ interface Props {
  */
 export function NotebookPanel({ entries, busy, onStart, onClear }: Props) {
   const [topic, setTopic] = useState<string | null>(null) // null = すべて
+  const [media, setMedia] = useState<Media>('video') // 弱点を映像にして教える / 資料（スライド）で教える
   const topics = topicsOf(entries)
   const current = topic !== null && topics.some((t) => t.topic === topic) ? topic : null // 単元が消えたら、すべてに戻す
   const picked = pickForLesson(entries, current ?? undefined)
@@ -52,8 +54,17 @@ export function NotebookPanel({ entries, busy, onStart, onClear }: Props) {
               </li>
             ))}
           </ul>
+          <div className="notebook__media" role="group" aria-label="教わり方">
+            <span className="muted">教わり方</span>
+            <button type="button" className={'tab' + (media === 'video' ? ' tab--on' : '')} aria-pressed={media === 'video'} disabled={busy} onClick={() => setMedia('video')}>
+              <UiIcon name="play" /> 弱点を映像にして教わる
+            </button>
+            <button type="button" className={'tab' + (media === 'slides' ? ' tab--on' : '')} aria-pressed={media === 'slides'} disabled={busy} onClick={() => setMedia('slides')}>
+              <UiIcon name="book" /> 資料で教わる
+            </button>
+          </div>
           <div className="notebook__actions">
-            <button type="button" className="primary" disabled={busy || picked.length === 0} onClick={() => onStart(picked)}>
+            <button type="button" className="primary" disabled={busy || picked.length === 0} onClick={() => onStart(picked, media)}>
               {busy ? '準備中…' : `この ${picked.length} 問から補強授業を作る`} <UiIcon name="arrow" />
             </button>
             <span className="muted notebook__hint">

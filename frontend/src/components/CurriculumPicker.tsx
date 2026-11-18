@@ -2,8 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { GRADES, countByGrade, filterUnits, unitsOf, type GradeFilter } from '../curriculum'
 import { SUBJECTS, type CurriculumSubject, type Media, type Purpose } from '../types'
+import type { NotebookEntry } from '../notebook'
+import type { SavedLesson } from '../savedLessons'
 import { McpForm } from './McpForm'
 import { OriginalForm } from './OriginalForm'
+import { SavedLessonList } from './SavedLessonList'
+import { SourceChoice } from './SourceChoice'
 import { SubjectIcon } from './SubjectIcon'
 import { LearningIntro } from './LearningIntro'
 import { UiIcon } from './UiIcon'
@@ -16,8 +20,16 @@ const SUBJECT_COPY: Record<string, { label: string; description: string; color: 
   英語: { label: 'ENGLISH', description: '新しいことばで世界を広げよう', color: 'violet' },
 }
 
-/** 授業の始め方: 教材 DB の単元を選ぶ / 学校・教育機関の授業シナリオ（ファイル）から作る / MCP 連携先の教材から作る */
-export type StartRequest = { unitId: string } | { original: { file: File; media: Media; minutes?: number; purpose: Purpose; focus?: string } } | { mcp: { itemId: string; media: Media; purpose: Purpose } }
+/**
+ * 授業の始め方: 教材 DB の単元を選ぶ / 学校・教育機関の授業シナリオ（ファイル）から作る / MCP 連携先の教材から作る /
+ * 間違いノートから補強授業を作る / お気に入りに保存した授業を見返す
+ */
+export type StartRequest =
+  | { unitId: string }
+  | { original: { file: File; media: Media; minutes?: number; purpose: Purpose; focus?: string } }
+  | { mcp: { itemId: string; media: Media; purpose: Purpose } }
+  | { notebook: NotebookEntry[]; media: Media }
+  | { saved: SavedLesson }
 
 export const ORIGINAL = 'オリジナル' // 教科ではなく、授業シナリオから作る授業
 export const MCP = 'MCP連携' // 教科ではなく、外部の学習サービス（MCP）の教材から作る授業
@@ -27,6 +39,9 @@ interface Props {
   pdfSupported: boolean
   onSubmit: (request: StartRequest) => void
   notebook?: ReactNode // 教科を選ぶ画面に出す、間違いノート
+  saved: SavedLesson[] // お気に入りに保存した授業
+  savedAvailable: boolean // このブラウザで保存先が使えるか
+  onRemoveSaved: (item: SavedLesson) => void
 }
 
 /**
@@ -34,13 +49,14 @@ interface Props {
  *   ① 教科のタイル（アイコン付きのボックス）を選ぶ
  *   ② その教科の単元のタイルを、学年で絞り込んで選び、「授業を始める」を押す
  */
-export function CurriculumPicker({ busy, pdfSupported, onSubmit, notebook }: Props) {
+export function CurriculumPicker({ busy, pdfSupported, onSubmit, notebook, saved, savedAvailable, onRemoveSaved }: Props) {
   const [subjects, setSubjects] = useState<CurriculumSubject[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [subject, setSubject] = useState<string | null>(null)
   const [grade, setGrade] = useState<GradeFilter>('すべて')
   const [unitId, setUnitId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [mode, setMode] = useState<'choose' | 'new' | 'saved'>('choose') // オリジナル・MCP連携: 新しく作る / 保存した授業を見る
   const sectionRef = useRef<HTMLElement>(null)
   const didNavigate = useRef(false)
 
@@ -65,6 +81,7 @@ export function CurriculumPicker({ busy, pdfSupported, onSubmit, notebook }: Pro
     setGrade('すべて')
     setUnitId(null)
     setQuery('')
+    setMode('choose')
   }
 
   const error = loadFailed && (
@@ -123,20 +140,45 @@ export function CurriculumPicker({ busy, pdfSupported, onSubmit, notebook }: Pro
     )
   }
 
-  // ①'' MCP 連携: 学習サービスを選び、教材を検索して選ぶ
-  if (subject === MCP) {
-    return (
-      <section id="curriculum" ref={sectionRef} tabIndex={-1} className="card picker picker--detail" aria-label="MCP 連携の授業">
-        <McpForm busy={busy} onBack={() => chooseSubject(null)} onSubmit={(mcp) => onSubmit({ mcp })} />
-      </section>
+  // ①'' MCP 連携 / ①' オリジナル: 最初に「新しく作る」か「保存した授業を見る」かを選ぶ
+  if (subject === MCP || subject === ORIGINAL) {
+    const isMcp = subject === MCP
+    const label = isMcp ? 'MCP 連携の授業' : 'オリジナルの授業'
+    const savedView = (
+      <>
+        <div className="picker__bar">
+          <div className="picker__title">
+            <div>
+              <h1>保存した授業</h1>
+              <p className="muted">お気に入りにした授業を選ぶと、もう一度始まります。</p>
+            </div>
+          </div>
+          <button type="button" disabled={busy} onClick={() => setMode('choose')}>
+            ← 戻る
+          </button>
+        </div>
+        <SavedLessonList items={saved} available={savedAvailable} busy={busy} onOpen={(item) => onSubmit({ saved: item })} onRemove={onRemoveSaved} />
+      </>
     )
-  }
-
-  // ①' オリジナル: 授業シナリオのファイルを選ぶ
-  if (subject === ORIGINAL) {
     return (
-      <section id="curriculum" ref={sectionRef} tabIndex={-1} className="card picker picker--detail" aria-label="オリジナルの授業">
-        <OriginalForm busy={busy} pdfSupported={pdfSupported} onBack={() => chooseSubject(null)} onSubmit={(original) => onSubmit({ original })} />
+      <section id="curriculum" ref={sectionRef} tabIndex={-1} className="card picker picker--detail" aria-label={label}>
+        {mode === 'choose' && (
+          <SourceChoice
+            title={isMcp ? '学習サービスとつなぐ' : '自分の教材で学ぶ'}
+            savedCount={saved.length}
+            busy={busy}
+            onBack={() => chooseSubject(null)}
+            onNew={() => setMode('new')}
+            onSaved={() => setMode('saved')}
+          />
+        )}
+        {mode === 'saved' && savedView}
+        {mode === 'new' &&
+          (isMcp ? (
+            <McpForm busy={busy} onBack={() => setMode('choose')} onSubmit={(mcp) => onSubmit({ mcp })} />
+          ) : (
+            <OriginalForm busy={busy} pdfSupported={pdfSupported} onBack={() => setMode('choose')} onSubmit={(original) => onSubmit({ original })} />
+          ))}
       </section>
     )
   }

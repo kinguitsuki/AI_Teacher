@@ -7,7 +7,7 @@ export function LearningIntro() {
       <div className="learning-intro__copy">
         <p className="eyebrow"><span /> あなたのペースで、ひとつずつ。</p>
         <h1>「わからない」が、<br /><em>「わかった！」</em>に変わる。</h1>
-        <p className="learning-intro__description">見て、聞いて、話して学ぶ。<br />あなたの「なぜ？」に寄り添う、AI先生との学びの時間。</p>
+        <p className="learning-intro__description">つまずいたところを、映像にして教えてくれる AI の家庭教師。<br />間違えた問題から、あなただけの授業をつくります。</p>
         <a className="intro-link" href="#curriculum">今日の学びを見つける <UiIcon name="arrow" /></a>
       </div>
       <div className="learning-visual" aria-hidden="true">

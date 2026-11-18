@@ -149,6 +149,37 @@ class LessonStore:
         )
         return self._start(record)
 
+    def restore(
+        self,
+        *,
+        topic: str,
+        subject: str,
+        grade: str,
+        media: str,
+        purpose: str,
+        references: list[str],
+        lesson: Lesson,
+        env: str = "demo",
+    ) -> LessonRecord:
+        """保存してあった授業を、できあがった授業として登録する（設計も動画の生成もしない）。映像は画面が自分で持っているものを使う。"""
+        record = LessonRecord(
+            env=env,
+            id=uuid.uuid4().hex,
+            topic=topic,
+            grade=grade,
+            subject=subject,
+            media=media,
+            purpose=purpose,
+            references=references,
+            status="ready",
+            video_status="skipped",
+            lesson=lesson,
+        )
+        self._records[record.id] = record
+        while len(self._records) > self._max_stored:
+            self._records.popitem(last=False)
+        return record
+
     def get(self, lesson_id: str) -> LessonRecord | None:
         return self._records.get(lesson_id)
 

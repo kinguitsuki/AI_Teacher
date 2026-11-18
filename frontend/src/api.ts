@@ -1,4 +1,5 @@
 import type { toRequestItems } from './notebook'
+import type { toRestoreBody } from './savedLessons'
 import type { AvatarSessionInfo, CurriculumSubject, EnvId, EnvironmentInfo, LessonView, McpConnector, McpItem, Media, Purpose } from './types'
 
 // 開発時は Vite のプロキシ経由（同一オリジン）で呼ぶ。本番は VITE_API_BASE_URL にバックエンドの URL を指定する。
@@ -85,6 +86,10 @@ export const api = {
   createNotebookLesson: (items: ReturnType<typeof toRequestItems>, media: Media = 'slides') =>
     request<LessonView>('/api/notebook-lessons', { method: 'POST', body: JSON.stringify({ items, media, env: environment }) }),
 
+  // お気に入りの授業を見返す: 授業の内容を送って、できあがった授業として登録してもらう（サーバーは保存しない）
+  restoreSavedLesson: (body: ReturnType<typeof toRestoreBody>) =>
+    request<LessonView>('/api/saved-lessons', { method: 'POST', body: JSON.stringify(body) }),
+
   getLesson: (id: string) => request<LessonView>(`/api/lessons/${id}`),
 
   chat: (id: string, message: string) =>
@@ -96,7 +101,9 @@ export const api = {
   portraitSrc: (): string => `${BASE}/api/avatar/portrait?runtime=${runtimeMode}`,
   clipSrc: (url: string): string | null => (url.startsWith('/api/clips/') ? `${BASE}${url}` : null),
 
-  videoSrc: (view: LessonView): string | null => (view.video_url ? `${BASE}${view.video_url}?runtime=${runtimeMode}` : null),
+  // blob: は、お気に入りに保存してあった映像（このブラウザが持っているもの）。そのまま再生する
+  videoSrc: (view: LessonView): string | null =>
+    !view.video_url ? null : view.video_url.startsWith('blob:') ? view.video_url : `${BASE}${view.video_url}?runtime=${runtimeMode}`,
 
   // 資料の画像。バックエンドが返した /api/images/ 配下のパスだけを受け付ける（それ以外の URL は表示しない）
   imageSrc: (url: string | null): string | null => (url && url.startsWith('/api/images/') ? `${BASE}${url}` : null),

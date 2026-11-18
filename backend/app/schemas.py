@@ -162,6 +162,35 @@ class NotebookLessonRequest(BaseModel):
     env: Env = "demo"
 
 
+class SavedLessonRequest(BaseModel):
+    """お気に入りの授業を見返す。授業の内容はブラウザに保存されていたもので、外部のデータとして検証し直す（saved.prepare）。"""
+
+    topic: str = Field(min_length=1, max_length=80)
+    subject: str = Field(default="", max_length=40)
+    grade: str = Field(default="", max_length=20)
+    purpose: Purpose = "lesson"
+    media: Literal["video", "slides"] = "slides"
+    references: list[str] = Field(default_factory=list, max_length=5)
+    lesson: Lesson
+    env: Env = "demo"
+
+    @field_validator("topic", "subject", "grade")
+    @classmethod
+    def _clean(cls, value: str) -> str:
+        return clean_text(value)
+
+    @field_validator("references")
+    @classmethod
+    def _clean_references(cls, value: list[str]) -> list[str]:
+        return [c for c in (clean_text(v)[:100] for v in value) if c]
+
+    @model_validator(mode="after")
+    def _check(self) -> "SavedLessonRequest":
+        if not self.topic:
+            raise ValueError("topic is empty")
+        return self
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=500)
 
