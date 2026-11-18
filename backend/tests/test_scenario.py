@@ -1,6 +1,8 @@
 ﻿"""オリジナルの授業（授業シナリオのアップロード）。"""
 
 import asyncio
+from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from conftest import make_settings, wait_for_lesson
@@ -24,6 +26,15 @@ PNG_BYTES = bytes.fromhex("89504e470d0a1a0a") + bytes(30)
 FAKE_PDF = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
 
 
+def curriculum_xlsx() -> bytes:
+    output = BytesIO()
+    with ZipFile(output, "w", ZIP_DEFLATED) as book:
+        book.writestr("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>')
+        book.writestr("xl/sharedStrings.xml", '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>単元</t></si><si><t>一次関数</t></si><si><t>比例</t></si></sst>')
+        book.writestr("xl/worksheets/sheet1.xml", '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>目標</t></is></c></row><row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2" t="inlineStr"><is><t>グラフから変化を読む</t></is></c></row><row r="3"><c r="A3" t="s"><v>2</v></c><c r="B3"><v>2</v></c></row></sheetData></worksheet>')
+    return output.getvalue()
+
+
 # ---------- parse_upload ----------
 def test_text_scenario_is_decoded_and_normalized():
     scenario = parse_upload(SCENARIO_TEXT.encode(), "../../授業 シナリオ.md")
@@ -37,8 +48,10 @@ def test_shift_jis_markdown_is_accepted():
     assert scenario.text == "通分の授業です。"
 
 
-def test_only_pdf_and_markdown_are_accepted():
+def test_pdf_markdown_and_xlsx_are_accepted():
     assert parse_upload(FAKE_PDF, "a.pdf").kind == "pdf" and parse_upload(FAKE_PDF, "A.PDF").kind == "pdf"
+    scenario = parse_upload(curriculum_xlsx(), "学校の年間計画.xlsx")
+    assert scenario.curriculum and "一次関数 | グラフから変化を読む" in scenario.text
     for name in ("a.txt", "a.png", "a.jpg", "a.webp", "a.docx", "a.exe", "a", None):
         with pytest.raises(ScenarioError) as exc:
             parse_upload(SCENARIO_TEXT.encode(), name)
@@ -55,6 +68,9 @@ def test_name_and_content_must_agree():
     with pytest.raises(ScenarioError) as e3:
         parse_upload(PNG_BYTES, "scan.md")  # 画像は、名前を偽っても受け付けない
     assert e3.value.status == 415
+    with pytest.raises(ScenarioError) as e4:
+        parse_upload(b"not a workbook", "偽.xlsx")
+    assert e4.value.status == 415
 
 
 def test_empty_oversize_and_binary_are_rejected():
@@ -96,6 +112,28 @@ def test_text_scenario_makes_a_slides_lesson_that_follows_the_scenario(client):
     assert [s["title"] for s in slides] == ["分数のたし算の授業", "通分", "まとめ"]  # シナリオの段落の順序どおり
     assert "通分といいます" in slides[1]["narration"]
     assert all(s["image_url"] is None for s in slides)  # 教材 DB の画像は付かない
+
+
+def test_xlsx_curriculum_requires_a_focus_and_uses_only_that_unit(client):
+    document = curriculum_xlsx()
+    assert upload(client, document, "学校.xlsx").status_code == 422
+    assert upload(client, document, "学校.xlsx", focus="一次関数", purpose="practice").status_code == 422
+    created = upload(client, document, "学校.xlsx", focus="一次関数")
+    assert created.status_code == 202
+    body = wait_for_lesson(client, created.json()["id"])
+    assert body["topic"] == "一次関数" and body["status"] == "ready"
+    assert "グラフから変化を読む" in body["lesson"]["slides"][0]["narration"]
+    assert "比例" not in str(body["lesson"]["slides"])
+
+
+def test_markdown_curriculum_focus_keeps_the_whole_matching_section(client):
+    document = "## 一次関数\n目標: グラフを読む\n展開: 傾きを比べる\n\n## 比例\n目標: 比例を知る"
+    created = upload(client, document.encode(), "学校.md", focus="一次関数")
+    assert created.status_code == 202
+    body = wait_for_lesson(client, created.json()["id"])
+    slides = body["lesson"]["slides"]
+    assert any("傾きを比べる" in slide["narration"] for slide in slides)
+    assert "比例" not in str(slides)
 
 
 def test_video_media_can_be_chosen_for_an_original_lesson(client):

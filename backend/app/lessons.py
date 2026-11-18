@@ -77,6 +77,7 @@ class LessonStore:
         video_concurrency: int = 2,
         local: Engine | None = None,
         clips: ClipStore | None = None,
+        demo_local_ai: bool = False,
     ) -> None:
         self._clips = clips
         self._engines: dict[str, Engine] = {"demo": Engine(planner, video_generator, cache)}
@@ -86,6 +87,7 @@ class LessonStore:
         self._max_stored = max_stored
         self._max_videos_per_day = max_videos_per_day
         self._mock = mock
+        self._demo_local_ai = demo_local_ai
         self._records: OrderedDict[str, LessonRecord] = OrderedDict()
         self._tasks: set[asyncio.Task] = set()  # タスクが GC されないよう参照を保持する
         self._video_slots = asyncio.Semaphore(video_concurrency)
@@ -164,7 +166,8 @@ class LessonStore:
             lesson=record.lesson,
             sources=record.sources,
             video_url=f"/api/lessons/{record.id}/video" if record.video_path else None,
-            mock=self._mock and record.env == "demo",
+            mock=self._mock and not self._demo_local_ai and record.env == "demo",
+            demo_local_ai=self._demo_local_ai and record.env == "demo",
             message=record.message,
             clips=self._clips_for(record),
         )

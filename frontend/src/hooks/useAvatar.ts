@@ -14,7 +14,7 @@ export type AvatarMode = 'off' | 'connecting' | 'heygen' | 'browser'
  * 届くので、それをバックエンドの ADK エージェントへ渡し、返ってきた答えを repeat() でアバターに話させる。
  * アバターが使えない間（モック・接続失敗・セッション終了後）は、ブラウザの音声合成で代替する。
  */
-export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 'demo') {
+export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 'demo', runtimeMode: 'demo' | 'production' = 'demo') {
   const videoRef = useRef<HTMLVideoElement>(null)
   const sessionRef = useRef<LiveAvatarSession | null>(null)
   const connectingRef = useRef<Promise<void> | null>(null)
@@ -49,8 +49,8 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
   )
 
   const connect = useCallback((): Promise<void> => {
-    if (env === 'local') {
-      setMode('browser') // ローカル環境は外部サービスへ接続しない。ブラウザの音声で話す（HeyGen の案内も出さない）
+    if (runtimeMode === 'demo' || env === 'local') {
+      setMode('browser') // デモとローカル環境は外部サービスへ接続しない
       setNotice(null)
       return Promise.resolve()
     }
@@ -98,7 +98,7 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
       connectingRef.current = null
     })
     return connectingRef.current
-  }, [env, fallToBrowser, releaseWaiters])
+  }, [env, runtimeMode, fallToBrowser, releaseWaiters])
 
   // アバターが「話し終えた」イベントを待つ。万一イベントが来なくても止まらないよう、上限時間を設ける
   const speakOnAvatar = useCallback((session: LiveAvatarSession, text: string) => {

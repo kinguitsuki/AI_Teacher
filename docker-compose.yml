@@ -1,4 +1,4 @@
-# API キーなし（モックモード）で、画面と授業の流れを Docker で確認するための構成。
+# API キーなしでローカル4Bモデルを使うデモ構成。Ollama はホストPCで起動しておく。
 #   docker compose up -d --build        → http://127.0.0.1:8080
 #   docker compose down                 → 停止して片付ける
 #
@@ -15,6 +15,10 @@ services:
       # ホストの環境変数（API キーなど）はコンテナへ渡らない。ここに書いたものだけが渡る
       MOCK_MODE: "true"
       ALLOWED_HOSTS: "localhost,127.0.0.1"
+      LOCAL_LLM_BASE_URL: "http://host.docker.internal:11434/v1"
+      TEACHER_PHOTO_PATH: "/app/demo-assets/teacher.jpg"
+    volumes:
+      - ./backend/demo-assets:/app/demo-assets:ro
     # ポートは公開しない。フロントエンド（nginx）経由でだけ到達できる
     expose: ["8080"]
     read_only: true

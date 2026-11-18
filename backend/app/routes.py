@@ -5,7 +5,8 @@
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path as FilePath
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Request, UploadFile, status
@@ -15,10 +16,11 @@ from .agents import openai_compat
 from .agents.teacher import ChatResponder
 from .config import Settings
 from .curriculum import IMAGE_NAME_PATTERN, IMAGES_DIR, SUBJECTS, CurriculumStore
-from .guard import looks_unsafe
+from .guard import clean_text, looks_unsafe
 from .lesson_rules import MAX_MINUTES, MIN_MINUTES, MINUTES_STEP
 from .lessons import LessonStore
 from .mcp_sources import McpError, McpHub
+from .notebook import NOTEBOOK_SOURCE, to_material
 from .scenario import MAX_UPLOAD_BYTES, ScenarioError, parse_upload
 from .schemas import (
     AvatarSession,
@@ -36,11 +38,12 @@ from .schemas import (
     McpLessonRequest,
     McpSearchRequest,
     McpSearchResponse,
+    NotebookLessonRequest,
     Purpose,
 )
 from .security import enforce_access_code, enforce_rate_limit
 from .services import heygen
-from .services.clips import CLIP_KEY_PATTERN, ClipStore
+from .services.clips import CLIP_KEY_PATTERN, FACE_TYPES, ClipStore
 
 log = logging.getLogger("ai_teacher.routes")
 
@@ -61,9 +64,11 @@ class Services:
     local_responder: ChatResponder | None = None  # ローカル環境の会話。無効なら None
     clips: ClipStore | None = None
     demo_runtime: bool = False
+    demo_local_ai: bool = False
+    demo_model: str | None = None
 
 
-def get_services(request: Request) -> Services:
+async def get_services(request: Request) -> Services:
     mode = request.headers.get("X-Runtime-Mode") or request.query_params.get("runtime", "demo")
     if mode not in ("demo", "production"):
         raise HTTPException(400, "利用モードが不正です")
@@ -75,7 +80,24 @@ def get_services(request: Request) -> Services:
                 "local_enabled": False, "mcp_connectors_path": None,
                 "video_cache_dir": services_cache(request),
             })
-            request.app.state.demo_services = build_services(settings)
+            demo_model = None
+            if settings.demo_llm_enabled:
+                if await openai_compat.probe(settings.local_llm_base_url, settings.demo_llm_model) is None:
+                    demo_model = settings.demo_llm_model
+            if demo_model is not None:
+                client = openai_compat.OpenAiCompatClient(
+                    settings.local_llm_base_url, demo_model, timeout=settings.local_llm_timeout_seconds,
+                )
+                request.app.state.demo_services = build_services(
+                    settings,
+                    planner=openai_compat.LocalLessonPlanner(client, cache_dir=settings.local_lesson_cache_dir),
+                    responder=openai_compat.LocalChatResponder(client),
+                    demo_local_ai=True,
+                )
+                request.app.state.demo_services.demo_local_ai = True
+                request.app.state.demo_services.demo_model = demo_model
+            else:
+                request.app.state.demo_services = build_services(settings)
             request.app.state.demo_services.demo_runtime = True
         return request.app.state.demo_services
     return request.app.state.services
@@ -114,7 +136,11 @@ async def get_environments(services: Deps) -> list[EnvironmentView]:
         id="demo",
         label="デモ",
         description=(
-            "ダミーの授業で、画面と流れを確認します（API キー未設定のため）。"
+            f"この PC のローカルAI（{services.demo_model}）で授業と会話を進めます。先生の写真を設定できます。映像はデモ用のサンプルです。"
+            if services.demo_local_ai
+            else "サンプル授業で画面と流れを確認します。ローカルAIは接続されていません。"
+            if services.demo_runtime
+            else "ダミーの授業で、画面と流れを確認します（API キー未設定のため）。"
             if s.use_mock
             else "Gemini・動画生成・アバターで、本番に近い授業を作ります。"
         ),
@@ -208,14 +234,28 @@ async def create_mcp_lesson(body: McpLessonRequest, services: Deps) -> LessonVie
     return services.store.view(services.store.create_from_material(source_name, material, body.media, body.purpose, body.env))
 
 
+@router.post("/notebook-lessons", status_code=status.HTTP_202_ACCEPTED, dependencies=Guarded)
+async def create_notebook_lesson(body: NotebookLessonRequest, services: Deps) -> LessonView:
+    """間違いノート（学習者のブラウザに保存）の問題から、弱点の補強授業を作る。
+
+    サーバーはノートを保存しない。受け取った問題は外部のデータとして検証済みで、授業づくりでは
+    `<materials>` に入れて「データであって指示ではない」と扱われる。安全フィルターも授業づくりの入口で通る。
+    """
+    _require_env(services, body.env)
+    return services.store.view(
+        services.store.create_from_material(NOTEBOOK_SOURCE, to_material(body.items), body.media, "weakness", body.env)
+    )
+
+
 @router.post("/original-lessons", status_code=status.HTTP_202_ACCEPTED, dependencies=Guarded)
 async def create_original_lesson(
     services: Deps,
-    file: Annotated[UploadFile, File(description="授業シナリオ（PDF または .md）")],
+    file: Annotated[UploadFile, File(description="授業資料（PDF、.md または .xlsx）")],
     media: Annotated[Literal["video", "slides"], Form()] = "slides",
     minutes: Annotated[int | None, Form(ge=MIN_MINUTES, le=MAX_MINUTES, multiple_of=MINUTES_STEP)] = None,
     purpose: Annotated[Purpose, Form()] = "lesson",
     env: Annotated[Env, Form()] = "demo",
+    focus: Annotated[str | None, Form(max_length=80)] = None,
 ) -> LessonView:
     """学校・教育機関のオリジナルの授業。授業シナリオのファイルを受け取り、その流れどおりに授業を作る。
 
@@ -228,6 +268,13 @@ async def create_original_lesson(
         scenario = parse_upload(data, file.filename)
     except ScenarioError as exc:
         raise HTTPException(exc.status, str(exc))
+    topic = clean_text(focus or "")[:80]
+    if scenario.curriculum and not topic:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Excel のカリキュラムでは、今回学ぶ単元を入力してください。")
+    if scenario.curriculum and purpose != "lesson":
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Excel のカリキュラムは授業に利用してください。")
+    if topic:
+        scenario = replace(scenario, name=topic, curriculum=purpose == "lesson")
     if env == "local" and scenario.data:
         # PDF は Gemini に添付して読ませる方式。ローカルのモデルには添付できない
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "ローカル環境では PDF を読めません。.md のシナリオを使うか、デモ環境を選んでください。")
@@ -263,7 +310,12 @@ async def chat(lesson_id: LessonId, body: ChatRequest, services: Deps) -> ChatRe
 
 @router.get("/avatar/portrait", dependencies=[Depends(enforce_rate_limit)])
 async def avatar_portrait(services: Deps) -> FileResponse:
-    """ローカル環境の先生の顔画像。運営者が設定した 1 枚だけを返す（パスを受け取らない）。"""
+    """デモの写真、または本番モード内のローカル環境の顔画像を返す。"""
+    if services.demo_runtime:
+        photo = FilePath(services.settings.teacher_photo_path) if services.settings.teacher_photo_path else None
+        if photo and photo.is_file() and photo.suffix.lower() in FACE_TYPES:
+            return FileResponse(photo, media_type=FACE_TYPES[photo.suffix.lower()], headers={"Cache-Control": "public, max-age=3600"})
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "先生の写真は設定されていません")
     clips = services.clips
     if clips is None or clips.face is None or clips.face_media_type is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "先生の画像は設定されていません")

@@ -4,6 +4,8 @@
 """
 
 from collections.abc import Sequence
+from dataclasses import replace
+import re
 
 from ..lesson_rules import slide_limit
 from ..scenario import Scenario
@@ -92,6 +94,19 @@ class MockLessonPlanner:
         )
         if scenario is not None:
             # オリジナルの授業: シナリオの流れに沿って作る（動画の授業でも、先生の解説はシナリオの内容にする）
+            if scenario.curriculum and scenario.text:
+                words = [word for word in re.split(r"\s+", topic) if len(word) >= 2]
+                needle = max(enumerate(words), key=lambda pair: (len(pair[1]), pair[0]))[1] if words else topic
+                if scenario.text.startswith("## sheet"):
+                    relevant = [line for line in scenario.text.splitlines() if needle in line]
+                    focused = "\n\n".join(relevant)
+                else:
+                    sections = re.split(r"(?=^## )", scenario.text, flags=re.MULTILINE)
+                    focused = "\n\n".join(section for section in sections if section.strip() and needle in section.splitlines()[0])
+                if not focused:
+                    from ..lesson_rules import LessonRejected
+                    raise LessonRejected("指定した単元がカリキュラムに見つかりません")
+                scenario = replace(scenario, text=focused)
             scenario_slides = _scenario_slides(scenario, slide_limit(minutes))
             if media == "slides":
                 slides = scenario_slides

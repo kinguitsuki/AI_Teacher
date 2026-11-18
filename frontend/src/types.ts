@@ -83,6 +83,7 @@ export interface LessonView {
   sources: Source[]
   video_url: string | null
   mock: boolean
+  demo_local_ai?: boolean
   message: string | null
   clips: Clip[] // ローカル環境で、事前に作った先生の動画ができている台詞
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { GRADES, countByGrade, filterUnits, unitsOf, type GradeFilter } from '../curriculum'
 import { SUBJECTS, type CurriculumSubject, type Media, type Purpose } from '../types'
@@ -17,14 +17,16 @@ const SUBJECT_COPY: Record<string, { label: string; description: string; color: 
 }
 
 /** 授業の始め方: 教材 DB の単元を選ぶ / 学校・教育機関の授業シナリオ（ファイル）から作る / MCP 連携先の教材から作る */
-export type StartRequest = { unitId: string } | { original: { file: File; media: Media; minutes?: number; purpose: Purpose } } | { mcp: { itemId: string; media: Media; purpose: Purpose } }
+export type StartRequest = { unitId: string } | { original: { file: File; media: Media; minutes?: number; purpose: Purpose; focus?: string } } | { mcp: { itemId: string; media: Media; purpose: Purpose } }
 
 export const ORIGINAL = 'オリジナル' // 教科ではなく、授業シナリオから作る授業
 export const MCP = 'MCP連携' // 教科ではなく、外部の学習サービス（MCP）の教材から作る授業
 
 interface Props {
   busy: boolean
+  pdfSupported: boolean
   onSubmit: (request: StartRequest) => void
+  notebook?: ReactNode // 教科を選ぶ画面に出す、間違いノート
 }
 
 /**
@@ -32,7 +34,7 @@ interface Props {
  *   ① 教科のタイル（アイコン付きのボックス）を選ぶ
  *   ② その教科の単元のタイルを、学年で絞り込んで選び、「授業を始める」を押す
  */
-export function CurriculumPicker({ busy, onSubmit }: Props) {
+export function CurriculumPicker({ busy, pdfSupported, onSubmit, notebook }: Props) {
   const [subjects, setSubjects] = useState<CurriculumSubject[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [subject, setSubject] = useState<string | null>(null)
@@ -99,12 +101,13 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
             )
           })}
         </div>
+        {notebook}
         <div className="custom-learning">
           <div className="custom-learning__heading"><UiIcon name="spark" /><h3>もっと、自分に合った学びを</h3><span className="muted">手元の教材や、苦手な問題からも。</span></div>
           <div className="custom-learning__grid">
           <button type="button" className="custom-card" disabled={busy} onClick={() => chooseSubject(ORIGINAL)}>
             <span className="custom-card__icon"><UiIcon name="upload" /></span>
-            <span><strong>自分の教材で学ぶ <small>オリジナル</small></strong><span className="muted">PDF・Markdownから授業や弱点対策を。</span></span>
+            <span><strong>自分の教材で学ぶ <small>オリジナル</small></strong><span className="muted">学校のカリキュラムや教材をPDF・Markdown・Excelから。</span></span>
             <UiIcon name="arrow" />
           </button>
           <button type="button" className="custom-card" disabled={busy} onClick={() => chooseSubject(MCP)}>
@@ -133,7 +136,7 @@ export function CurriculumPicker({ busy, onSubmit }: Props) {
   if (subject === ORIGINAL) {
     return (
       <section id="curriculum" ref={sectionRef} tabIndex={-1} className="card picker picker--detail" aria-label="オリジナルの授業">
-        <OriginalForm busy={busy} onBack={() => chooseSubject(null)} onSubmit={(original) => onSubmit({ original })} />
+        <OriginalForm busy={busy} pdfSupported={pdfSupported} onBack={() => chooseSubject(null)} onSubmit={(original) => onSubmit({ original })} />
       </section>
     )
   }

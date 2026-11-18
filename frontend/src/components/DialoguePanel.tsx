@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 
 export interface ChatMessage {
   role: 'student' | 'teacher'
@@ -8,31 +8,20 @@ export interface ChatMessage {
 interface Props {
   messages: ChatMessage[]
   busy: boolean
-  enabled: boolean // 授業ができていれば質問できる
-  voiceActive: boolean
-  onSend: (text: string) => void
 }
 
-/** 先生との対話。先生の導入・解説も、生徒の質問と返答も、同じ会話として残る。 */
-export function DialoguePanel({ messages, busy, enabled, voiceActive, onSend }: Props) {
-  const [text, setText] = useState('')
+/** 先生の授業中の発話と、生徒との1:1の会話を振り返る履歴。 */
+export function DialoguePanel({ messages, busy }: Props) {
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [messages, busy])
 
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault()
-    const message = text.trim()
-    if (!message || busy) return
-    setText('')
-    onSend(message)
-  }
-
   return (
-    <section className="card dialogue" aria-label="先生との対話">
-      <h2>先生との対話</h2>
+    <section className="card dialogue" aria-label="過去の会話">
+      <h2>過去の会話</h2>
+      <p className="dialogue__intro">先生の話と、あなたとの1:1のやり取りを振り返れます。</p>
       <div className="dialogue__log" aria-live="polite">
         {messages.length === 0 && <p className="muted">授業が始まると、先生との会話がここに残ります。</p>}
         {messages.map((m, i) => (
@@ -44,20 +33,7 @@ export function DialoguePanel({ messages, busy, enabled, voiceActive, onSend }: 
         {busy && <p className="muted">先生が考えています…</p>}
         <div ref={endRef} />
       </div>
-      <form className="dialogue__form" onSubmit={submit}>
-        <input
-          aria-label="先生への質問"
-          value={text}
-          maxLength={300}
-          placeholder={enabled ? '先生に質問する（例: どうして色が変わるの？）' : '授業が始まると質問できます'}
-          onChange={(e) => setText(e.target.value)}
-          disabled={!enabled}
-        />
-        <button type="submit" className="primary" disabled={!enabled || busy || !text.trim()}>
-          送る
-        </button>
-      </form>
-      {voiceActive && <p className="muted">マイクで話しかけても、先生に質問できます。</p>}
+      <p className="dialogue__hint muted">先生への新しいメッセージは、画面下の入力欄から送れます。</p>
     </section>
   )
 }

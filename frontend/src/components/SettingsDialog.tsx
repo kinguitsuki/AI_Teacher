@@ -52,8 +52,8 @@ export function SettingsDialog({ open, settings, onChange, onClose, runtimeMode,
       <div className="settings-dialog__body">
         <fieldset className="media-choice" disabled={runtimeDisabled}>
           <legend>利用モード</legend>
-          <label><input type="radio" name="runtime" checked={runtimeMode === 'demo'} onChange={() => onRuntimeMode('demo')} /><span>デモ環境<span className="muted">サンプル授業とブラウザ音声。HeyGen・Gemini APIを呼びません。</span></span></label>
-          <label><input type="radio" name="runtime" checked={runtimeMode === 'production'} onChange={() => onRuntimeMode('production')} /><span>本番環境<span className="muted">サーバーに設定したAI・HeyGenを利用します。API利用料が発生する場合があります。</span></span></label>
+          <label><input type="radio" name="runtime" checked={runtimeMode === 'demo'} onChange={() => onRuntimeMode('demo')} /><span>デモ環境<span className="muted">このPCの4Bモデルが授業と壁打ちを担当します。モデルに接続できない場合はサンプル授業になります。外部AI・HeyGen APIは呼びません。</span></span></label>
+          <label><input type="radio" name="runtime" checked={runtimeMode === 'production'} onChange={() => onRuntimeMode('production')} /><span>本番環境<span className="muted">サーバーに設定したAIとHeyGenの先生を利用します。API利用料が発生する場合があります。</span></span></label>
         </fieldset>
         <p className="muted">起動時は必ずデモ環境です。切り替えは授業を終了してから行えます。</p>
         <label htmlFor="screen-share">

@@ -7,7 +7,7 @@ Gemini が対応しない JSON Schema キーワード（minLength など）を�
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .curriculum import UNIT_ID_PATTERN, Grade
 from .guard import clean_text
@@ -120,8 +120,50 @@ class McpLessonRequest(BaseModel):
     env: Env = "demo"
 
 
+NOTEBOOK_MAX_ITEMS = 5  # 1 回の補強授業に使う、間違えた問題の数（フロントの notebook.ts と同じ）
+
+
+class NotebookItem(BaseModel):
+    """間違いノートの 1 問。ブラウザに保存されたものが送られてくるので、外部のデータとして長さと形を検証する。"""
+
+    question: str = Field(min_length=1, max_length=300)
+    choices: list[str] = Field(min_length=2, max_length=6)
+    answer_index: int = Field(ge=0, le=5)
+    explanation: str = Field(default="", max_length=400)
+    topic: str = Field(default="", max_length=80)
+
+    @field_validator("question", "explanation", "topic")
+    @classmethod
+    def _clean(cls, value: str) -> str:
+        return clean_text(value)
+
+    @field_validator("choices")
+    @classmethod
+    def _clean_choices(cls, value: list[str]) -> list[str]:
+        cleaned = [clean_text(c)[:120] for c in value]
+        if any(not c for c in cleaned):
+            raise ValueError("choice is empty")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _check(self) -> "NotebookItem":
+        if not self.question:
+            raise ValueError("question is empty")
+        if self.answer_index >= len(self.choices):
+            raise ValueError("answer_index is out of range")
+        return self
+
+
+class NotebookLessonRequest(BaseModel):
+    """間違いノートから補強授業を作る。送れるのは、問題の文章だけ（授業の指示や出力形式は、サーバー側で決める）。"""
+
+    items: list[NotebookItem] = Field(min_length=1, max_length=NOTEBOOK_MAX_ITEMS)
+    media: Literal["video", "slides"] = "slides"
+    env: Env = "demo"
+
+
 class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=300)
+    message: str = Field(min_length=1, max_length=500)
 
     @field_validator("message")
     @classmethod
@@ -158,6 +200,7 @@ class LessonView(BaseModel):
     sources: list[Source] = []
     video_url: str | None = None
     mock: bool = False
+    demo_local_ai: bool = False
     message: str | None = None
     clips: list[Clip] = []  # ローカル環境で、動画ができている台詞
 

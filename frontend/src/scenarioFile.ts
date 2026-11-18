@@ -1,9 +1,10 @@
 // 授業シナリオのファイルを、送る前に確かめる（サーバー側でも同じことを確かめている。ここは、早めに分かりやすく知らせるため）。
 
 export const MAX_SCENARIO_BYTES = 5 * 1024 * 1024
-// PDF と Markdown だけ。種類の最終判定は、サーバーが中身で行う（紙の指導案や答案は、PDF にして渡す）
-export const ACCEPTED_EXTENSIONS = ['.pdf', '.md']
-export const ACCEPT_ATTRIBUTE = '.pdf,.md,application/pdf,text/markdown'
+// Excel は .xlsx のみ。種類の最終判定はサーバーが中身で行う。
+export const ACCEPTED_EXTENSIONS = ['.pdf', '.md', '.xlsx']
+export const ACCEPT_ATTRIBUTE = '.pdf,.md,.xlsx,application/pdf,text/markdown,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+export const ACCEPT_LOCAL_ATTRIBUTE = '.md,.xlsx,text/markdown,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 // 授業の長さ。5 分刻みで 60 分まで（サーバーも同じ範囲だけ受け付ける）
 export const MINUTES = { min: 5, max: 60, step: 5, initial: 45 } as const
@@ -17,7 +18,7 @@ export function slideCountFor(minutes: number): number {
 export function validateScenarioFile(file: { name: string; size: number }): string | null {
   const lower = file.name.toLowerCase()
   if (!ACCEPTED_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
-    return 'PDF（.pdf）か Markdown（.md）のファイルを選んでください。'
+    return 'PDF（.pdf）、Markdown（.md）、Excel（.xlsx）のファイルを選んでください。'
   }
   if (file.size === 0) return 'ファイルが空です。'
   if (file.size > MAX_SCENARIO_BYTES) return 'ファイルが大きすぎます（5MB まで）。'

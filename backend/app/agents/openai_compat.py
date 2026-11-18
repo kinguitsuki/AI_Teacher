@@ -6,7 +6,7 @@
 Gemini との違い:
 - Google 検索ができない。調査担当の代わりに、教材 DB の教材（と、シナリオ・答案）を「調査メモ」にする。
 - 出力の形は、JSON スキーマをプロンプトと response_format で伝える（Gemini の output_schema の代わり）。
-- PDF は読めない（添付できない）。シナリオは .md だけ。
+- PDF は読めない（添付できない）。シナリオは .md と .xlsx を使える。
 接続先は運営者の設定（LOCAL_LLM_BASE_URL）だけ。画面から渡す口は作らない（SSRF 対策）。
 """
 
@@ -31,7 +31,10 @@ _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)  # 考えを出力する�
 # 会話の指示文は、Google 検索を使う前提で書かれている。検索がない環境では、その部分だけを差し替える
 _SEARCH_LINE = "授業の内容で足りないときは Google 検索で確認し、確認できないことは「わからない」と正直に言う。"
 _NO_SEARCH_LINE = "授業の内容で足りないことは、確かでなければ「わからない」と正直に言う（推測で答えない）。"
-_LOCAL_EXTRA = "- 日本語だけで話す（中国語の簡体字や英語を混ぜない）。式の意味は、授業の内容に合わせて正確に言う。\n"
+_LOCAL_EXTRA = (
+    "- 日本語だけで話す（中国語の簡体字や英語を混ぜない）。式の意味は、授業の内容に合わせて正確に言う。\n"
+    "- 生徒に映像を見たいと言われたら、画面の映像や『映像をもう一度見る』ボタンを確認するよう案内する。映像が見られないと断定しない。\n"
+)
 LOCAL_CHAT_INSTRUCTION = CHAT_INSTRUCTION.replace(_SEARCH_LINE, _NO_SEARCH_LINE) + _LOCAL_EXTRA
 
 
@@ -48,6 +51,7 @@ def build_memo(
     scenario_text: str | None = None,
     minutes: int | None = None,
     purpose: str = "lesson",
+    curriculum: bool = False,
 ) -> str:
     """調査担当の出力と同じ形式の「調査メモ」。教材 DB の教材などを、事実の箇条書きとして並べる。"""
     lines = [f"題材: {topic}", f"学年: {grade}", f"形式: {media}"]
@@ -55,6 +59,8 @@ def build_memo(
         lines.append(f"目的: {purpose}")
     if minutes is not None:
         lines.append(f"授業時間: {minutes}分")
+    if curriculum:
+        lines.append("カリキュラム: 複数単元の表。題材に該当する単元だけを使う")
     if materials:
         lines += [f"- {_clip(text, 600)}（教材{i}）" for i, text in enumerate(materials, 1)]
     else:
@@ -165,8 +171,8 @@ class LocalLessonPlanner:
         purpose: str = "lesson",
     ) -> tuple[Lesson, list[Source]]:
         if scenario is not None and scenario.data:
-            raise LessonRejected("ローカル環境では PDF を読めません（.md のシナリオを使ってください）")
-        memo = build_memo(topic, grade, media, materials, scenario.text if scenario else None, minutes, purpose)
+            raise LessonRejected("ローカル環境では PDF を読めません（.md または .xlsx を使ってください）")
+        memo = build_memo(topic, grade, media, materials, scenario.text if scenario else None, minutes, purpose, scenario.curriculum if scenario else False)
         cached = self._cache_path(memo)
         if cached is not None and cached.is_file():
             try:

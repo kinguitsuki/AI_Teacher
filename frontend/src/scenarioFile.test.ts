@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { MAX_SCENARIO_BYTES, MINUTES, formatSize, slideCountFor, validateScenarioFile } from './scenarioFile'
 
 describe('授業シナリオのファイル', () => {
-  it('PDF と Markdown（.md）だけ受け付ける（大文字の拡張子も）', () => {
+  it('PDF、Markdown、Excel（.xlsx）を受け付ける（大文字の拡張子も）', () => {
     expect(validateScenarioFile({ name: '授業.pdf', size: 1000 })).toBeNull()
     expect(validateScenarioFile({ name: 'A.PDF', size: 1000 })).toBeNull()
     expect(validateScenarioFile({ name: 'a.md', size: 1000 })).toBeNull()
+    expect(validateScenarioFile({ name: '年間計画.XLSX', size: 1000 })).toBeNull()
   })
 
-  it('画像・.txt・Office 文書などは、PDF か Markdown を選ぶよう案内する', () => {
+  it('画像・.txt・Word 文書などは、対応する形式を選ぶよう案内する', () => {
     for (const name of ['指導案.png', 'scan.JPG', 'a.webp', 'a.txt', 'a.docx', 'a']) {
       expect(validateScenarioFile({ name, size: 1000 })).toContain('PDF')
     }

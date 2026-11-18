@@ -1,0 +1,7 @@
+# デモ用の軽量モデル。約 8GB VRAM の PC で授業の長い指示と壁打ちを両立する。
+# ollama pull qwen3.5:4b
+# ollama create qwen3.5-4b-ja -f backend/ollama/qwen3.5-4b-ja.Modelfile
+FROM qwen3.5:4b
+PARAMETER num_ctx 12288
+PARAMETER temperature 0.4
+SYSTEM 必ず日本語で答える。

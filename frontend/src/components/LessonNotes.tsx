@@ -15,7 +15,9 @@ export function LessonNotes({ view, phase }: { view: LessonView | null; phase: P
   return (
     <section className="card notes" aria-label="授業ノート">
       <h2>今日のポイント</h2>
-      {view.mock && <p className="notice">モックの授業です。Google の API キーを設定すると、Gemini が本物の授業と映像を作ります。</p>}
+      {view.demo_local_ai ? (
+        <p className="notice">この授業と会話はローカルAIが担当しています。先生は設定した写真で表示できます。映像はデモ用のサンプルです。</p>
+      ) : view.mock && <p className="notice">サンプル授業です。ローカルAIを起動すると、デモでも授業と会話を生成できます。</p>}
       <ul>
         {lesson.key_points.map((point) => (
           <li key={point}>{point}</li>

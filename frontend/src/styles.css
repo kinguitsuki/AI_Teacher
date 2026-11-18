@@ -78,6 +78,7 @@ h3 {
 
 input,
 select,
+textarea,
 button {
   font: inherit;
   color: inherit;
@@ -87,7 +88,8 @@ button {
   padding: 8px 12px;
 }
 input,
-select {
+select,
+textarea {
   min-width: 0;
 }
 button {
@@ -814,7 +816,7 @@ button.primary {
 }
 
 /* 右下の「会話」ボタン */
-/* 右下の質問バー: [質問欄][送る][会話を見る]。先生の返答は、その上に出る */
+/* 先生との会話欄: [入力欄][送る][過去の会話を見る]。先生の返答は、その上に出る */
 .askbar {
   position: fixed;
   right: 16px;
@@ -1040,6 +1042,14 @@ button.primary {
   grid-template-columns: 1fr auto;
   gap: 8px;
 }
+.dialogue__form textarea { width: 100%; resize: vertical; min-height: 84px; }
+.dialogue__intro { margin: 0; font-size: .82rem; line-height: 1.7; }
+.dialogue__suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.dialogue__suggestions button { font-size: .72rem; min-height: 36px; padding: 6px 10px; }
+.dialogue__hint { margin: 0; font-size: .7rem; text-align: right; }
+.scenario-focus { display: grid; gap: 6px; }
+.scenario-focus input { width: 100%; }
+.scenario-focus p { margin: 0; font-size: .8rem; }
 
 .notes ul {
   margin: 0.25rem 0 0.5rem;
@@ -1372,7 +1382,10 @@ footer {
 .quiz-dialog__close { min-width: 36px; min-height: 36px; }
 .quiz-dialog__recap { gap: 14px; font-size: .9rem; }
 .quiz-dialog__praise { margin: 0; }
-@media (min-width: 1100px) { .app--chat-open .stage { margin-right: 430px; } }
+@media (min-width: 1100px) {
+  .app--chat-open .stage { margin-right: 430px; }
+  .app--chat-open .askbar { width: calc(100% - 430px); margin-right: 430px; }
+}
 @media (max-width: 1000px) {
   .app--home { padding-inline: 24px; }
   .learning-intro { grid-template-columns: 1.25fr 1fr; }
@@ -1481,3 +1494,17 @@ footer {
   .stage__bottom { grid-template-columns: minmax(0, 1fr) auto; }
   .stage .notice { display: block; }
 }
+
+/* ---- 間違いノート（授業の選択画面） ---- */
+.notebook { display: grid; gap: 10px; margin-top: 13px; padding: 16px 18px; }
+.notebook__head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.notebook__head h3 { margin: 0; }
+.notebook__head > svg { width: 18px; height: 18px; }
+.notebook__where { margin-left: auto; }
+.notebook__empty { margin: 0; }
+.notebook__topics { display: flex; flex-wrap: wrap; gap: 6px; }
+.notebook__list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.notebook__list li { padding: 8px 12px; overflow-wrap: anywhere; }
+.notebook__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+.notebook__hint { flex: 1; min-width: 12em; }
+.notebook__clear { margin-left: auto; }
