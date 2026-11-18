@@ -196,6 +196,8 @@ def user_message(
     header: dict[str, str] = {"grade": grade, "media": media}
     if scenario is not None:
         header["scenario"] = "添付の PDF" if scenario.kind == "pdf" else "<scenario> のテキスト"
+        if scenario.curriculum:
+            header["curriculum_focus"] = "topic に関係する単元だけで授業を作る"
     if purpose != "lesson":
         header["purpose"] = purpose  # weakness / practice: シナリオや教材は「授業の台本」ではなく、学習者の答案・間違えた問題
     if minutes is not None:

@@ -40,6 +40,7 @@ def build_services(
     mcp: McpHub | None = None,
     local_planner: LessonPlanner | None = None,
     local_responder: ChatResponder | None = None,
+    demo_local_ai: bool = False,
 ) -> Services:
     """モックか本物かをここで決める。各引数を渡すと、その部分だけを上書きできる（テスト用）。"""
     curriculum = CurriculumStore(settings.curriculum_db_path)
@@ -95,6 +96,7 @@ def build_services(
         max_stored=settings.max_stored_lessons,
         max_videos_per_day=settings.max_videos_per_day,
         mock=settings.use_mock,
+        demo_local_ai=demo_local_ai,
     )
     if mcp is None:
         if settings.mcp_connectors_path:

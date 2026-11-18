@@ -15,6 +15,9 @@ dist/
 
 # 生成物（動画キャッシュは再生成に課金が発生するが、リポジトリには含めない）
 backend/.cache/
+# デモ用の先生の写真は各自で配置し、リポジトリには含めない
+backend/demo-assets/*
+!backend/demo-assets/.gitkeep
 # MCP の接続先の設定（運営者がデプロイ先ごとに置く。見本は mcp-connectors.example.json）
 backend/mcp-connectors.json
 

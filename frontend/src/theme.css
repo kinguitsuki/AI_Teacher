@@ -12,16 +12,16 @@
 }
 body { background: var(--bg); }
 h1,h2,h3 { letter-spacing: -.025em; font-feature-settings: 'palt'; }
-button,input,select,a { -webkit-tap-highlight-color: transparent; }
-button,input,select { transition: background .18s, border-color .18s, box-shadow .18s, transform .18s var(--ease); }
+button,input,select,textarea,a { -webkit-tap-highlight-color: transparent; }
+button,input,select,textarea { transition: background .18s, border-color .18s, box-shadow .18s, transform .18s var(--ease); }
 button { font-weight: 600; }
 button:hover:not(:disabled) { border-color: var(--accent); box-shadow: var(--shadow-sm); }
 button:active:not(:disabled) { transform: translateY(1px); }
 button.primary { color: #fff; background: var(--grad); border-color: transparent; box-shadow: 0 4px 12px #2f6bff20; }
 button.primary:hover:not(:disabled) { box-shadow: 0 6px 20px #2f6bff35; filter: brightness(1.04); }
 button.primary:disabled { background: var(--border); color: var(--muted); opacity: 1; box-shadow: none; }
-input:focus-visible,select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-input::placeholder { color: var(--muted); opacity: .85; }
+input:focus-visible,select:focus-visible,textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input::placeholder,textarea::placeholder { color: var(--muted); opacity: .85; }
 .card { box-shadow: var(--shadow-sm); }
 .ui-icon { flex-shrink: 0; vertical-align: middle; }
 .home-brand { color: var(--text); text-decoration: none; font-weight: 800; letter-spacing: .01em; }
@@ -174,6 +174,7 @@ input::placeholder { color: var(--muted); opacity: .85; }
 .bubble { border: 0; border-radius: 14px; line-height: 1.8; font-size: .9rem; }
 .bubble--teacher { background: var(--bg); border-bottom-left-radius: 4px; }
 .bubble--student { background: var(--tile-bg); border-bottom-right-radius: 4px; }
+.dialogue__suggestions button { border-radius: 999px; background: var(--tile-bg); color: var(--accent); }
 .quiz-dialog,.settings-dialog { border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 24px 80px #0004; }
 .quiz-dialog::backdrop,.settings-dialog::backdrop { background: #0c162d99; backdrop-filter: blur(5px); }
 .quiz-dialog__question { font-size: 1.18rem; line-height: 1.8; font-weight: 700; }
@@ -205,3 +206,12 @@ input::placeholder { color: var(--muted); opacity: .85; }
   *,*::before,*::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .tile:hover:not(:disabled),button:active:not(:disabled) { transform: none; }
 }
+
+/* 間違いノート */
+.notebook { background: var(--grad-soft); border: 1px solid var(--border); border-radius: 14px; }
+.notebook__head > svg { color: var(--accent-2); }
+.notebook__head h3 { font-size: .95rem; }
+.notebook__count { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 1px 10px; color: var(--accent); font-size: .75rem; font-weight: 700; }
+.notebook__where, .notebook__hint, .notebook__empty { font-size: .75rem; }
+.notebook__list li { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; font-size: .85rem; }
+.notebook__clear { background: transparent; border-color: transparent; color: var(--muted); font-size: .75rem; text-decoration: underline; }

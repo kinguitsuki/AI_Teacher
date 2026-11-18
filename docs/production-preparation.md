@@ -12,7 +12,7 @@
 
 1. Google AI Studio の API キーを用意し、授業・会話・動画・埋め込みに使うモデルの利用可否と上限をアカウント画面で確認する。既定値は `backend/app/config.py` を参照し、実機で動くモデル名を決める。
 2. 動画を使う場合だけ `VIDEO_ENABLED=true` にし、生成回数と請求上限を決める。確認中は `VIDEO_ENABLED=false` で資料の授業から試す。アプリ内の `MAX_VIDEOS_PER_DAY` は追加の制限であり、請求側の上限設定も必要。
-3. HeyGen を使う場合だけ API キー、アバター ID、必要なら voice agent ID を用意する。まず `HEYGEN_SANDBOX=true` で試し、本番用アバターの動作と費用を確認してから `false` にする。使わない場合、ブラウザ音声に切り替わる。
+3. 本番の先生には HeyGen を使う。API キー、アバター ID、必要なら voice agent ID を用意する。まず `HEYGEN_SANDBOX=true` で接続を試し、本番用アバターの動作と費用を確認してから `false` にする。
 4. MCP 連携を使う場合だけ、運営者が接続先 JSON と認証情報を用意する。`backend/mcp-connectors.example.json` を参照し、トークンの値は JSON に入れない。
 
 ## 3. 秘密情報と環境変数を設定する
@@ -21,6 +21,9 @@
 
 ```dotenv
 GOOGLE_API_KEY=<secret>
+HEYGEN_API_KEY=<secret>
+HEYGEN_AVATAR_ID=<本番用アバターID>
+HEYGEN_SANDBOX=false
 MOCK_MODE=false
 DEMO_ACCESS_CODE=<十分に長いランダムな値>
 ALLOWED_HOSTS=<公開するホスト名>
@@ -40,7 +43,7 @@ ENABLE_DOCS=false
 
 - `CURRICULUM_DB_PATH` は SQLite。既定の `.cache` は Compose で tmpfs にあり、コンテナ停止時に消える。サンプル教材は空の DB に再投入されるが、独自の教材 DB を使う場合は永続化先とバックアップ・復元手順を決める。
 - 授業、会話、生成映像、レート制限の状態は主にプロセスまたは一時領域にある。再起動や複数インスタンス間で共有されない。現行構成での公開検証は単一バックエンドインスタンスを前提にする。多重化するなら共有ストレージと状態管理の設計が必要。
-- アップロードできる指導案は PDF または Markdown、上限は約 5 MB。氏名などを含む教材の利用方針と、利用者への案内を決める。音声認識や外部 AI に送られるデータの扱いも確認する。
+- アップロードできる授業資料は PDF、Markdown、Excel（.xlsx）、上限は約 5 MB。Excel は表の文字と数値を読み取り、授業に使う単元の指定が必要。氏名などを含む教材の利用方針と、利用者への案内を決める。音声認識や外部 AI に送られるデータの扱いも確認する。
 - マイクと HeyGen を使う画面は HTTPS で提供する。ブラウザで使用許可の案内が出ることを実機で確認する。
 - `frontend/nginx.conf` の CSP は接続先を広めに許可している。実際の HeyGen/LiveKit 接続先が分かったら絞る。
 
@@ -60,7 +63,7 @@ cd ..
 git status --short
 ```
 
-`backend/.env` に本物のキーを設定した場合のローカル統合確認は、`docker compose -f docker-compose.yml -f docker-compose.real.yml up -d --build` を使う。これは localhost 用設定なので公開確認にはならない。起動後、`http://127.0.0.1:8080/api/health?runtime=production` で `status: ok` と `mock: false` を確認する。`runtime` を指定しない health はデモを返す。画面の設定で「本番環境」に切り替え、アクセスコードを入れ、資料の授業、質問、クイズ、授業の終了を通す。映像と HeyGen を使う場合はそれぞれ別に 1 回ずつ確認する。確認後は `docker compose -f docker-compose.yml -f docker-compose.real.yml down` で停止する。
+`backend/.env` に本物のキーを設定した場合のローカル統合確認は、`docker compose -f docker-compose.yml -f docker-compose.real.yml up -d --build` を使う。これは localhost 用設定なので公開確認にはならない。起動後、`http://127.0.0.1:8080/api/health?runtime=production` で `status: ok` と `mock: false` を確認する。`runtime` を指定しない health はデモを返す。画面の設定で「本番環境」に切り替え、アクセスコードを入れ、資料の授業、質問、クイズ、授業の終了を通す。HeyGen への接続も本番用のアバターで確認する。映像を使う場合は動画生成も 1 回確認する。確認後は `docker compose -f docker-compose.yml -f docker-compose.real.yml down` で停止する。
 
 画面は起動時に必ずデモ環境。サーバーの `MOCK_MODE=false` だけでは画面のデモ利用が本番呼び出しに変わらない。確認時には設定の利用モードも切り替える。
 
@@ -71,6 +74,7 @@ git status --short
 - [ ] 公開 Host/CORS と nginx の転送先が構成に一致している
 - [ ] 単一インスタンス運用または状態共有の方針、教材 DB の永続化方針が決まった
 - [ ] テストとビルドが通り、資料授業からクイズまで実機で確認した
+- [ ] 本番用 HeyGen アバターの接続、音声、切断を確認した
 - [ ] 利用者向けに教材・音声・外部 AI のデータ取扱いを案内できる
 
 関連資料: `docs/security-baseline.md`、`docs/accounts-setup.md`、`backend/.env.example`、`frontend/.env.example`。

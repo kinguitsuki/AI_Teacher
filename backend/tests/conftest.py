@@ -24,6 +24,7 @@ def make_settings(**overrides) -> Settings:
         mock_mode=True,
         google_api_key=None,
         heygen_api_key=None,
+        demo_llm_enabled=False,
         demo_access_code=None,
         allowed_hosts="testserver,localhost",
         allowed_origins="http://localhost:5173",

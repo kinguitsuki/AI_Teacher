@@ -6,7 +6,8 @@ interface Props {
   open: boolean
   items: QuizItem[]
   onClose: () => void
-  onFinish: (score: number, total: number) => void
+  /** answers は、各問題で選んだ選択肢（答えなかった問題は null）。間違いノートへの反映に使う */
+  onFinish: (score: number, total: number, answers: (number | null)[]) => void
 }
 
 /** 授業の最後に出る、クイズのポップアップ。<dialog> を使うので、フォーカスの閉じ込めと ESC での閉じ方は標準の挙動になる。 */
@@ -28,7 +29,7 @@ export function QuizDialog({ open, items, onClose, onFinish }: Props) {
 
   // 最後まで解いたら、一度だけ親へ知らせる（先生が講評を話す）
   useEffect(() => {
-    if (open && state.done) onFinish(state.score, items.length)
+    if (open && state.done) onFinish(state.score, items.length, state.answers)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- done になった瞬間だけ通知したい
   }, [state.done])
 

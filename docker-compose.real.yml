@@ -15,3 +15,5 @@ services:
     # environment を丸ごと置き換える（元の MOCK_MODE: "true" を消す）
     environment: !override
       ALLOWED_HOSTS: "localhost,127.0.0.1"
+      LOCAL_LLM_BASE_URL: "http://host.docker.internal:11434/v1"
+      TEACHER_PHOTO_PATH: "/app/demo-assets/teacher.jpg"

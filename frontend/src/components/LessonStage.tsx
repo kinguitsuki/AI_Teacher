@@ -11,8 +11,10 @@ type Avatar = ReturnType<typeof useAvatar>
 
 interface Props {
   avatar: Avatar
+  runtimeMode: 'demo' | 'production'
   phase: Phase
   videoSrc: string | null // 授業の映像（できていれば）
+  videoSample: boolean // デモの固定サンプル映像か
   videoPreparing: boolean // 映像を生成中か
   statusMessage: string | null
   caption: string | null // 先生がいま話している内容（字幕）
@@ -54,8 +56,10 @@ const STATUS_TEXT: Record<Phase, string> = {
  */
 export function LessonStage({
   avatar,
+  runtimeMode,
   phase,
   videoSrc,
+  videoSample,
   videoPreparing,
   statusMessage,
   caption,
@@ -84,7 +88,8 @@ export function LessonStage({
   const showLessonVideo = !isSlides && !!videoSrc && (phase === 'watching' || replay)
   const canReplay = !!videoSrc && (phase === 'explaining' || phase === 'qa' || phase === 'finished')
   const isLocal = env === 'local'
-  const canTalkToAvatar = !isLocal && (mode === 'heygen' || mode === 'connecting')
+  const photoMode = runtimeMode === 'demo' || isLocal
+  const canTalkToAvatar = !photoMode && (mode === 'heygen' || mode === 'connecting')
   const showClip = isLocal && !!clipSrc && !showLessonVideo
 
   // 映像に切り替わったら頭から再生し、先生に戻ったら止める
@@ -130,12 +135,12 @@ export function LessonStage({
           {showClip && (
             <video key={clipSrc} className="stage__avatar stage__clip" src={clipSrc ?? undefined} autoPlay playsInline onEnded={onClipEnded} onError={onClipEnded} />
           )}
-          {!showLessonVideo && !showClip && mode !== 'heygen' && isLocal && !portraitFailed && (
+          {!showLessonVideo && !showClip && mode !== 'heygen' && photoMode && !portraitFailed && (
             <div className={'teacher teacher--portrait' + (speaking ? ' teacher--speaking' : '')}>
               <img src={api.portraitSrc()} alt="先生" onError={() => setPortraitFailed(true)} />
             </div>
           )}
-          {!showLessonVideo && !showClip && mode !== 'heygen' && (!isLocal || portraitFailed) && (
+          {!showLessonVideo && !showClip && mode !== 'heygen' && (!photoMode || portraitFailed) && (
             <div className={'teacher' + (speaking ? ' teacher--speaking' : '')} aria-hidden="true">
               <span className="teacher__avatar"><BrandMark className="teacher__icon" /></span>
               <span className="teacher__name">AI 先生</span>
@@ -157,7 +162,7 @@ export function LessonStage({
             src={videoSrc}
             playsInline
             controls
-            aria-label="授業の映像"
+            aria-label={videoSample ? 'デモ映像（サンプル）' : '授業の映像'}
             hidden={!showLessonVideo}
             onEnded={handleEnded}
             onError={handleEnded} // 読み込めなかったときも、授業が止まらないよう先生に戻る
@@ -174,7 +179,7 @@ export function LessonStage({
           <div className="stage__badges">
             {!showLessonVideo && videoPreparing && <span className="badge badge--wait">映像を準備中…</span>}
             {!showLessonVideo && speaking && <span className="badge">話し中</span>}
-            {showLessonVideo && <span className="badge badge--video">授業の映像</span>}
+            {showLessonVideo && <span className="badge badge--video">{videoSample ? 'デモ映像（サンプル）' : '授業の映像'}</span>}
           </div>
         </div>
         <div className="stage__actions">
@@ -227,7 +232,7 @@ export function LessonStage({
               アバターを切断
             </button>
           </>
-        ) : isLocal ? null : (
+        ) : photoMode ? null : (
           <button type="button" onClick={() => void avatar.connect()}>
             アバターに接続
           </button>

@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     local_llm_api_key: SecretStr | None = None
     local_llm_timeout_seconds: float = 300
 
+    # デモ環境: Ollama の 4B モデルを使う。接続できなければサンプル授業へ戻す。
+    demo_llm_enabled: bool = True
+    demo_llm_model: str = "qwen3.5-4b-ja"
+    teacher_photo_path: str | None = "demo-assets/teacher.jpg"  # デモで表示する先生の写真。未配置ならイラスト
+
     # ローカル環境の先生（口の同期の動画。lipsink_talk）。作るのに音声の約 37 倍かかるので、事前に作る（scripts/prerender_clips.py）
     lipsync_face_path: str | None = None  # 先生の顔画像（サンプル男性など）。未設定なら、イラストの先生
     lipsync_url: str | None = None  # lipsink_talk のサーバー（例 http://127.0.0.1:8100）。事前に作るときだけ使う

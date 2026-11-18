@@ -11,10 +11,12 @@ export interface MicState {
 
 interface Props {
   hidden?: boolean
-  enabled: boolean // 授業ができていれば質問できる
+  enabled: boolean // 授業ができていれば会話できる
+  blockedReason: string | null
   busy: boolean // 先生が答えを考えている間
   reply: string | null // 先生の最新の返答（入力欄の上に出す）
-  unread: number // 会話パネルの未読件数
+  unread: number // 会話履歴の未読件数
+  historyOpen: boolean
   mic: MicState | null // null: 声の入力が使えないブラウザ
   onSend: (text: string) => void
   onDismissReply: () => void
@@ -30,24 +32,27 @@ function MicIcon() {
   )
 }
 
-/** 授業の画面の右下。「会話を見る」の左に質問欄とマイクがあり、パネルを開かなくても先生に質問できる。 */
-export function AskBar({ hidden = false, enabled, busy, reply, unread, mic, onSend, onDismissReply, onOpenChat }: Props) {
+/** 先生との1:1の会話を送る場所。隣のボタンで履歴を振り返る。 */
+export function AskBar({ hidden = false, enabled, blockedReason, busy, reply, unread, historyOpen, mic, onSend, onDismissReply, onOpenChat }: Props) {
   const [text, setText] = useState('')
   const listening = mic?.kind === 'browser' && mic.active
+  const canSend = enabled && !blockedReason && !busy
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
     const message = text.trim()
-    if (!message || busy || !enabled) return
+    if (!message || !canSend) return
     setText('')
     onSend(message)
   }
 
   const placeholder = !enabled
-    ? '授業が始まると質問できます'
-    : listening
-      ? `聞いています… ${mic?.interim ?? ''}`
-      : '気になることを先生に聞こう'
+    ? '授業が始まると先生と1:1で壁打ちできます'
+    : blockedReason ?? (busy
+      ? '先生が考えています…'
+      : listening
+        ? `聞いています… ${mic?.interim ?? ''}`
+        : '先生と1:1で考えや質問を話そう')
 
   const micLabel =
     mic?.kind === 'heygen'
@@ -80,26 +85,26 @@ export function AskBar({ hidden = false, enabled, busy, reply, unread, mic, onSe
               aria-label={micLabel}
               aria-pressed={mic.active}
               title={micLabel}
-              disabled={!enabled}
+              disabled={!canSend}
               onClick={mic.onToggle}
             >
               <MicIcon />
             </button>
           )}
           <input
-            aria-label="先生にすばやく質問"
+            aria-label="先生と1対1で壁打ち・会話する"
             value={text}
-            maxLength={300}
-            disabled={!enabled}
+            maxLength={500}
+            disabled={!enabled || !!blockedReason}
             placeholder={placeholder}
             onChange={(e) => setText(e.target.value)}
           />
-          <button type="submit" className="primary" disabled={!enabled || busy || !text.trim()}>
+          <button type="submit" className="primary" disabled={!canSend || !text.trim()}>
             送る
           </button>
         </form>
-        <button type="button" className="chat-fab" aria-controls="dialogue-panel" aria-expanded={false} onClick={onOpenChat}>
-          会話を見る
+        <button type="button" className="chat-fab" aria-controls="dialogue-panel" aria-expanded={historyOpen} onClick={onOpenChat}>
+          {historyOpen ? '履歴を閉じる' : '過去の会話を見る'}
           {unread > 0 && (
             <span className="count" aria-label={`未読 ${unread} 件`}>
               {unread}

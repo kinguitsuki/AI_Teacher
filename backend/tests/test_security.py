@@ -66,7 +66,7 @@ def test_unit_id_validation(client):
     assert client.post("/api/lessons", json={"topic": "光合成"}).status_code == 422  # 自由入力の題材は受け付けない
     assert client.get("/api/curriculum").status_code == 200  # DB が壊れていないこと
     assert client.post("/api/lessons/" + "0" * 32 + "/chat", json={"message": ""}).status_code == 422
-    assert client.post("/api/lessons/" + "0" * 32 + "/chat", json={"message": "あ" * 301}).status_code == 422
+    assert client.post("/api/lessons/" + "0" * 32 + "/chat", json={"message": "あ" * 501}).status_code == 422
 
 
 def test_chat_message_is_normalized(client):

@@ -1,3 +1,4 @@
+import type { toRequestItems } from './notebook'
 import type { AvatarSessionInfo, CurriculumSubject, EnvId, EnvironmentInfo, LessonView, McpConnector, McpItem, Media, Purpose } from './types'
 
 // 開発時は Vite のプロキシ経由（同一オリジン）で呼ぶ。本番は VITE_API_BASE_URL にバックエンドの URL を指定する。
@@ -59,12 +60,13 @@ export const api = {
     request<LessonView>('/api/lessons', { method: 'POST', body: JSON.stringify({ unit_id: unitId, env: environment }) }),
 
   // オリジナルの授業: 授業シナリオ（PDF・Markdown）を送る。サーバーは保存せず、授業を作ったら捨てる
-  createOriginalLesson: (file: File, media: Media, minutes?: number, purpose: Purpose = 'lesson') => {
+  createOriginalLesson: (file: File, media: Media, minutes?: number, purpose: Purpose = 'lesson', focus?: string) => {
     const form = new FormData()
     form.append('file', file)
     form.append('media', media)
     form.append('purpose', purpose)
     form.append('env', environment)
+    if (focus?.trim()) form.append('focus', focus.trim())
     if (minutes !== undefined) form.append('minutes', String(minutes))
     return request<LessonView>('/api/original-lessons', { method: 'POST', body: form })
   },
@@ -79,6 +81,10 @@ export const api = {
   createMcpLesson: (itemId: string, media: Media, purpose: Purpose = 'lesson') =>
     request<LessonView>('/api/mcp-lessons', { method: 'POST', body: JSON.stringify({ item_id: itemId, media, purpose, env: environment }) }),
 
+  // 間違いノート（このブラウザにだけ保存）の問題から、補強授業を作る。サーバーは保存せず、授業を作るためだけに使う
+  createNotebookLesson: (items: ReturnType<typeof toRequestItems>, media: Media = 'slides') =>
+    request<LessonView>('/api/notebook-lessons', { method: 'POST', body: JSON.stringify({ items, media, env: environment }) }),
+
   getLesson: (id: string) => request<LessonView>(`/api/lessons/${id}`),
 
   chat: (id: string, message: string) =>
@@ -87,7 +93,7 @@ export const api = {
   avatarSession: () => request<AvatarSessionInfo>(`/api/avatar/session?env=${environment}`, { method: 'POST' }),
 
   // ローカル環境の先生の顔画像（運営者が設定したものだけ。無ければ 404 で、画面はイラストの先生になる）
-  portraitSrc: (): string => `${BASE}/api/avatar/portrait`,
+  portraitSrc: (): string => `${BASE}/api/avatar/portrait?runtime=${runtimeMode}`,
   clipSrc: (url: string): string | null => (url.startsWith('/api/clips/') ? `${BASE}${url}` : null),
 
   videoSrc: (view: LessonView): string | null => (view.video_url ? `${BASE}${view.video_url}?runtime=${runtimeMode}` : null),
