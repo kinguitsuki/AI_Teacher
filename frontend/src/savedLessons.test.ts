@@ -82,3 +82,20 @@ describe('見返すときの送信と検証', () => {
     expect(isSaved(null)).toBe(false)
   })
 })
+
+describe('映像が 2 本（前半・後半）の授業', () => {
+  it('後半の映像も、いっしょに保存する。後半が取り出せなくても、前半は保存する', async () => {
+    const store = memoryStore()
+    const first = new Blob(['a'.repeat(10)], { type: 'video/mp4' })
+    const second = new Blob(['b'.repeat(10)], { type: 'video/mp4' })
+    const v = view({ media: 'video', video_url: '/api/lessons/L9/video', video2_url: '/api/lessons/L9/video2' })
+    const saved = await saveLesson(store, 'L9', v, async () => first, 1, async () => second)
+    expect(saved.video).toBe(first)
+    expect(saved.video2).toBe(second)
+
+    const partial = await saveLesson(store, 'L10', v, async () => first, 2, async () => { throw new Error('404') })
+    expect(partial.video).toBe(first)
+    expect(partial.video2).toBeNull()
+    expect(isSaved(saved)).toBe(true)
+  })
+})

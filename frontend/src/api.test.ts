@@ -20,8 +20,16 @@ describe('api クライアント', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('/api/lessons')
     expect(init.method).toBe('POST')
-    expect(JSON.parse(init.body as string)).toEqual({ unit_id: 'sci-photosynthesis', env: 'demo' })
+    expect(JSON.parse(init.body as string)).toEqual({ unit_id: 'sci-photosynthesis', purpose: 'lesson', env: 'demo' })
     expect(new Headers(init.headers).get('Content-Type')).toBe('application/json')
+  })
+
+  it('単元テストは purpose=unit_test で作る', async () => {
+    const fetchMock = mockFetch(202, { id: 'x' })
+    await api.createLesson('sci-photosynthesis', 'unit_test')
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(JSON.parse(init.body as string)).toMatchObject({ unit_id: 'sci-photosynthesis', purpose: 'unit_test' })
   })
 
   it('アクセスコードを設定したときだけ X-Demo-Code を付ける', async () => {
@@ -97,7 +105,7 @@ describe('授業を作る環境', () => {
     await api.createLesson('sci-photosynthesis')
     await api.avatarSession()
     setEnvironment('demo')
-    expect(JSON.parse(calls[0][1].body as string)).toEqual({ unit_id: 'sci-photosynthesis', env: 'local' })
+    expect(JSON.parse(calls[0][1].body as string)).toEqual({ unit_id: 'sci-photosynthesis', purpose: 'lesson', env: 'local' })
     expect(calls[1][0]).toBe('/api/avatar/session?env=local')
   })
 })

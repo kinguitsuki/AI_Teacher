@@ -24,12 +24,12 @@ from pydantic import BaseModel, Field
 
 log = logging.getLogger("ai_teacher.curriculum")
 
-Subject = Literal["国語", "数学", "理科", "社会", "英語"]
+Subject = Literal["国語", "数学", "理科", "社会", "英語", "大学体験"]  # 大学体験: 高校生が、大学で読む論文を読み解く授業
 Grade = Literal["小学生", "中学生", "高校生"]
 # video: 映像で見せる（理科・社会など、動きや場面のイメージが大切なもの）
 # slides: 資料（まとめ・画像）を見せながら、対話で進める。動画は作らない（費用もかからない）
 Media = Literal["video", "slides"]
-SUBJECTS: tuple[str, ...] = ("国語", "数学", "理科", "社会", "英語")
+SUBJECTS: tuple[str, ...] = ("国語", "数学", "理科", "社会", "英語", "大学体験")
 UNIT_ID_PATTERN = r"^[a-z0-9-]{1,60}$"
 IMAGE_NAME_PATTERN = r"^[a-z0-9-]{1,60}\.svg$"  # 資料の画像は、このパターンのファイル名だけを配信する
 
@@ -128,20 +128,39 @@ class CurriculumStore:
             data = json.loads(Path(seed_path or BUNDLED_SEED).read_text(encoding="utf-8"))
             units = [SeedUnit.model_validate(u) for u in data["units"]]
             with db:
-                for u in units:
-                    db.execute(
-                        "INSERT INTO units (id, subject, grade, title, summary, media) VALUES (?, ?, ?, ?, ?, ?)",
-                        (u.id, u.subject, u.grade, u.title, u.summary, u.media),
-                    )
-                    chunks = [SeedChunk(text=c) if isinstance(c, str) else c for c in u.chunks]
-                    for c in chunks:
-                        if c.image and not (IMAGES_DIR / c.image).is_file():
-                            raise ValueError(f"image not found: {c.image}")  # 存在しない画像を指す教材は入れない
-                    db.executemany(
-                        "INSERT INTO chunks (unit_id, text, image, image_alt) VALUES (?, ?, ?, ?)",
-                        [(u.id, c.text, c.image, c.image_alt) for c in chunks],
-                    )
+                self._insert_units(db, units)
             return len(units)
+
+    def seed_missing(self) -> int:
+        """同梱の教材のうち、DB にまだ無い単元だけを足す。入れた単元数を返す。
+
+        同梱の教材が増えたとき、すでに作られた DB（永続化している環境）にも新しい単元が届くようにする。
+        既にある単元は、運営者が差し替えている可能性があるので、触らない。
+        """
+        data = json.loads(BUNDLED_SEED.read_text(encoding="utf-8"))
+        units = [SeedUnit.model_validate(u) for u in data["units"]]
+        with closing(self._connect()) as db:
+            have = {row[0] for row in db.execute("SELECT id FROM units")}
+            missing = [u for u in units if u.id not in have]
+            with db:
+                self._insert_units(db, missing)
+        return len(missing)
+
+    @staticmethod
+    def _insert_units(db: sqlite3.Connection, units: list[SeedUnit]) -> None:
+        for u in units:
+            db.execute(
+                "INSERT INTO units (id, subject, grade, title, summary, media) VALUES (?, ?, ?, ?, ?, ?)",
+                (u.id, u.subject, u.grade, u.title, u.summary, u.media),
+            )
+            chunks = [SeedChunk(text=c) if isinstance(c, str) else c for c in u.chunks]
+            for c in chunks:
+                if c.image and not (IMAGES_DIR / c.image).is_file():
+                    raise ValueError(f"image not found: {c.image}")  # 存在しない画像を指す教材は入れない
+            db.executemany(
+                "INSERT INTO chunks (unit_id, text, image, image_alt) VALUES (?, ?, ?, ?)",
+                [(u.id, c.text, c.image, c.image_alt) for c in chunks],
+            )
 
     # ---- 参照 ----
     def units(self) -> list[Unit]:

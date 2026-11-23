@@ -23,7 +23,7 @@ from pydantic import ValidationError
 from ..lesson_rules import LessonRejected, build_lesson_context, parse_lesson_json, user_message
 from ..scenario import Scenario
 from ..schemas import Lesson, Source
-from .prompts import CHAT_INSTRUCTION, LESSON_WRITER_INSTRUCTION, RESEARCH_INSTRUCTION
+from .prompts import ANSWER_MODES, CHAT_INSTRUCTION, LESSON_WRITER_INSTRUCTION, RESEARCH_INSTRUCTION
 from .runtime import AgentRuntime
 
 ModelLike = str | BaseLlm  # 本番はモデル名、テストでは偽モデルを渡す
@@ -45,7 +45,7 @@ class LessonPlanner(Protocol):
 
 
 class ChatResponder(Protocol):
-    async def reply(self, *, lesson_id: str, message: str, lesson: Lesson) -> str: ...
+    async def reply(self, *, lesson_id: str, message: str, lesson: Lesson, mode: str = "direct") -> str: ...
 
 
 def build_lesson_pipeline(model: ModelLike) -> Workflow:
@@ -115,11 +115,11 @@ class AdkChatResponder:
         self._runtime = AgentRuntime(build_chat_agent(model), app_name="ai_teacher_chat")
         self._timeout = timeout
 
-    async def reply(self, *, lesson_id: str, message: str, lesson: Lesson) -> str:
+    async def reply(self, *, lesson_id: str, message: str, lesson: Lesson, mode: str = "direct") -> str:
         result = await self._runtime.ask(
             session_id=lesson_id,
             text=message,
-            state={"lesson_context": build_lesson_context(lesson)},
+            state={"lesson_context": build_lesson_context(lesson), "answer_mode": ANSWER_MODES.get(mode, ANSWER_MODES["direct"])},
             timeout=self._timeout,
         )
         return result.text.strip()

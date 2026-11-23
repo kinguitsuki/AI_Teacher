@@ -14,24 +14,24 @@
 ## 1. Google AI Studio（Gemini の API キー）
 
 1. https://aistudio.google.com にログインする。
-2. 「Get API key」→ キーを作成してコピーする。
+2. **API キーの管理ページ: https://aistudio.google.com/api-keys** で、キーを作成・コピー・削除する（漏れたら、ここで削除して作り直す）。
 3. `backend/.env.example` を `backend/.env` にコピーし、次を書く。
 
 ```
 GOOGLE_API_KEY=（コピーしたキー）
-LESSON_MODEL=gemini-2.5-pro
-CHAT_MODEL=gemini-2.5-flash-lite
+# LESSON_MODEL と CHAT_MODEL は、書かなければ backend/app/config.py の既定（gemini-3.8-flash と gemini-3.5-flash-lite）を使う。
+# 書くときは、AI Studio で使えるモデル名を確認してから書く。
 ```
 
 - `GOOGLE_API_KEY` を入れると、モックが外れて本物のモードになる。
 - モデル名は環境変数で変えられる（コードの変更は不要）。既定は `gemini-3.8-flash`（授業）と `gemini-3.5-flash-lite`（会話）。
 - **無料枠の確認**: AI Studio の「Rate limits」で、使うモデルの無料枠（1 分・1 日あたりの回数）を確認する。
-  2.5 Pro が有料専用、または廃止済みなら、Flash 系に `LESSON_MODEL` を変える。
+  使うモデルが有料専用、または廃止済みなら、使えるモデル名に `LESSON_MODEL` を変える。
 - 無料枠は回数が少ない。授業 1 つに複数回呼ぶので、429 エラーが出たら少し待つ。
 
 ### 無料枠で使うときの注意
 
-- **動画（`gemini-omni-1.1-flash`）は、無料枠では使えない可能性が高い。** まずは単元の種類が「資料で学ぶ」のものを試す。
+- **動画（`gemini-omni-1.2-flash`）は、無料枠では使えない可能性が高い。** まずは単元の種類が「資料で学ぶ」のものを試す。
 - 無料枠に送った内容は、Google のモデル改善に使われることがある。
   **オリジナルの授業・弱点分析で、答案や指導案（氏名などの個人情報を含むもの）を添付しない。**
 - キーは**バックエンドだけ**に置く（`backend/.env`）。`VITE_` で始まる値はフロントに公開されるので、キーを入れない。
@@ -44,6 +44,7 @@ CHAT_MODEL=gemini-2.5-flash-lite
 未設定でも、先生はブラウザの音声で話す（アバターの映像だけが出ない）。
 
 1. https://app.liveavatar.com でアカウントを作り、API キーを発行する。
+   - **プランと料金の管理ページ: https://platform.heygen.com/pricing**（クレジットの残りやプランの変更はここで確認する）。
 2. `backend/.env` に書く。
 
 ```
@@ -107,6 +108,6 @@ npm run dev
 
 ```
 GOOGLE_API_KEY=（AI Studio のキー）
-LESSON_MODEL=gemini-2.5-pro
-CHAT_MODEL=gemini-2.5-flash-lite
+# LESSON_MODEL と CHAT_MODEL は、書かなければ backend/app/config.py の既定（gemini-3.8-flash と gemini-3.5-flash-lite）を使う。
+# 書くときは、AI Studio で使えるモデル名を確認してから書く。
 ```

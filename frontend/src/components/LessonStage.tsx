@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { useAvatar } from '../hooks/useAvatar'
 import type { Phase } from '../lessonFlow'
-import { api } from '../api'
+import { USE_HEYGEN, api } from '../api'
 import type { EnvId, Media, Slide } from '../types'
 import { BrandMark } from './BrandMark'
 import { LessonProgress } from './LessonProgress'
@@ -14,7 +14,8 @@ interface Props {
   avatar: Avatar
   runtimeMode: 'demo' | 'production'
   phase: Phase
-  videoSrc: string | null // 授業の映像（できていれば）
+  videoSrc: string | null // 授業の映像（できていれば）。前半
+  videoSrc2?: string | null // 授業の映像の後半。あれば、前半のあとにつづけて再生する
   videoSample: boolean // デモの固定サンプル映像か
   videoPreparing: boolean // 映像を生成中か
   statusMessage: string | null
@@ -32,6 +33,7 @@ interface Props {
   screenShare: number // 資料の授業で、スライドが横幅に占める割合（%）。残りが先生（設定画面の値）
   onOpenSettings: () => void
   env: EnvId // 授業を作った環境。local は、画像の先生（できていれば口の同期の動画）。外部のアバターには接続しない
+  talkSrc?: string | null // 先生が話している間だけ、無音でくり返す先生の動画（単元用に作ったもの）。無ければ写真のまま
   clipSrc: string | null // ローカル環境で、いま再生する先生の動画（口の同期つき）
   onClipEnded: () => void
   /** お気に入り（授業の準備が終わってから出す）。null なら出さない */
@@ -62,6 +64,7 @@ export function LessonStage({
   runtimeMode,
   phase,
   videoSrc,
+  videoSrc2 = null,
   videoSample,
   videoPreparing,
   statusMessage,
@@ -79,12 +82,16 @@ export function LessonStage({
   screenShare,
   onOpenSettings,
   env,
+  talkSrc = null,
   clipSrc,
   onClipEnded,
   favorite,
 }: Props) {
   const lessonVideo = useRef<HTMLVideoElement>(null)
   const [portraitFailed, setPortraitFailed] = useState(false) // 先生の画像が設定されていないときは、イラストの先生
+  const [talkFailed, setTalkFailed] = useState(false) // 先生の動画が無い・読めないときは、写真のまま
+  const talkVideo = useRef<HTMLVideoElement>(null)
+  const [part, setPart] = useState(0) // いま流している映像（0: 前半 / 1: 後半）
   const [replay, setReplay] = useState(false) // 授業のあとで「もう一度見る」ための表示切り替え
   const { mode, speaking, muted, notice } = avatar
 
@@ -94,24 +101,41 @@ export function LessonStage({
   const isLocal = env === 'local'
   const photoMode = runtimeMode === 'demo' || isLocal
   const canTalkToAvatar = !photoMode && (mode === 'heygen' || mode === 'connecting')
-  const showClip = isLocal && !!clipSrc && !showLessonVideo
+  const showClip = !!clipSrc && !showLessonVideo // 事前に作った先生の動画（ローカルの台詞のクリップ、授業はじめのあいさつ）
+
+  const talkVisible = !!talkSrc && !talkFailed && !showClip && !showLessonVideo && mode !== 'heygen' // 先生の映像を出す（話していないときは、最初のコマで止める）
+  const showTalk = talkVisible && speaking // 話している間だけ動かす
+  useEffect(() => setTalkFailed(false), [talkSrc])
+  // 話している間だけ動かす（話し終えたら止めて、写真に戻る。ずっと動き続けない）
+  useEffect(() => {
+    const video = talkVideo.current
+    if (!video) return
+    if (showTalk) void video.play().catch(() => undefined)
+    else {
+      video.pause()
+      video.currentTime = 0 // 話し終えたら、最初の落ち着いた姿勢に戻す
+    }
+  }, [showTalk])
 
   // 映像に切り替わったら頭から再生し、先生に戻ったら止める
   useEffect(() => {
     const video = lessonVideo.current
     if (!video) return
     if (showLessonVideo) {
-      video.currentTime = 0
+      video.currentTime = 0 // 後半に切り替わったときも、頭から
       void video.play().catch(() => undefined) // 自動再生が止められても、操作ボタンで再生できる
     } else {
       video.pause()
     }
-  }, [showLessonVideo])
+  }, [showLessonVideo, part])
 
   const handleEnded = () => {
+    setPart(0)
     if (phase === 'watching') onVideoEnded()
     setReplay(false)
   }
+  // 前半が終わったら、後半へつづける（後半が無ければ、そこで終わり）。とばす・読み込めないときは、全体を終える
+  const handlePartEnded = () => (part === 0 && videoSrc2 ? setPart(1) : handleEnded())
 
   return (
     <section
@@ -137,14 +161,41 @@ export function LessonStage({
           <video ref={avatar.videoRef} className="stage__avatar" autoPlay playsInline hidden={showLessonVideo || mode !== 'heygen'} />
           {/* ローカル環境: 事前に作った口の同期の動画があれば、それを再生する（先生の映像と入れ替わる） */}
           {showClip && (
-            <video key={clipSrc} className="stage__avatar stage__clip" src={clipSrc ?? undefined} autoPlay playsInline onEnded={onClipEnded} onError={onClipEnded} />
+            <video
+              key={`clip:${clipSrc}`} // あいさつ用と先生の映像は、同じファイルのことがある。キーが重なると、動画が画面に残る
+              className="stage__avatar stage__clip"
+              src={clipSrc ?? undefined}
+              autoPlay
+              muted // 声は音声合成で話す（動画の声とは別）
+              playsInline
+              style={{ objectFit: 'contain', background: '#1c2540' }} // 横長の動画も、切り取らずに全体を見せる
+              onEnded={onClipEnded}
+              onError={onClipEnded}
+            />
           )}
-          {!showLessonVideo && !showClip && mode !== 'heygen' && photoMode && !portraitFailed && (
+          {talkSrc && !talkFailed && (
+            <video
+              ref={talkVideo}
+              key={`talk:${talkSrc}`}
+              className="stage__avatar stage__clip"
+              src={`${talkSrc}#t=0.1`}
+              loop
+              muted
+              playsInline
+              preload="auto"
+              hidden={!talkVisible}
+              style={{ objectFit: 'contain', background: '#1c2540', ...(talkVisible ? {} : { display: 'none' }) }}
+              onError={() => setTalkFailed(true)}
+            />
+          )}
+          {!showLessonVideo && !showClip && !talkVisible && mode !== 'heygen' && !portraitFailed && (
             <div className={'teacher teacher--portrait' + (speaking ? ' teacher--speaking' : '')}>
-              <img src={api.portraitSrc()} alt="先生" onError={() => setPortraitFailed(true)} />
+              {/* 縦長の写真でも切り取らず全体を見せる。左右の余白は、同じ写真をぼかして埋める */}
+              <img className="teacher__portrait-bg" src={api.portraitSrc()} alt="" aria-hidden="true" />
+              <img className="teacher__portrait" src={api.portraitSrc()} alt="先生" onError={() => setPortraitFailed(true)} />
             </div>
           )}
-          {!showLessonVideo && !showClip && mode !== 'heygen' && (!photoMode || portraitFailed) && (
+          {!showLessonVideo && !showClip && !talkVisible && mode !== 'heygen' && portraitFailed && (
             <div className={'teacher' + (speaking ? ' teacher--speaking' : '')} aria-hidden="true">
               <span className="teacher__avatar"><BrandMark className="teacher__icon" /></span>
               <span className="teacher__name">AI 先生</span>
@@ -163,12 +214,12 @@ export function LessonStage({
           <video
             ref={lessonVideo}
             className="stage__lesson"
-            src={videoSrc}
+            src={part === 1 && videoSrc2 ? videoSrc2 : videoSrc}
             playsInline
             controls
             aria-label={videoSample ? 'デモ映像（サンプル）' : '授業の映像'}
             hidden={!showLessonVideo}
-            onEnded={handleEnded}
+            onEnded={handlePartEnded}
             onError={handleEnded} // 読み込めなかったときも、授業が止まらないよう先生に戻る
           />
         )}
@@ -192,12 +243,13 @@ export function LessonStage({
               <UiIcon name="star" /> {favorite.busy ? '保存中…' : favorite.saved ? 'お気に入り済み' : 'お気に入りに保存'}
             </button>
           )}
-          <button type="button" onClick={onOpenSettings}>
-            設定
-          </button>
-          <button type="button" onClick={onExit}>
-            別の授業にする
-          </button>
+          <details className="stage__menu">
+            <summary>その他の操作</summary>
+            <div className="stage__menu-panel">
+              <button type="button" onClick={onOpenSettings}>表示・音声の設定</button>
+              <button type="button" onClick={onExit}>別の授業を選ぶ</button>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -241,7 +293,7 @@ export function LessonStage({
               アバターを切断
             </button>
           </>
-        ) : photoMode ? null : (
+        ) : photoMode || !USE_HEYGEN ? null : (
           <button type="button" onClick={() => void avatar.connect()}>
             アバターに接続
           </button>

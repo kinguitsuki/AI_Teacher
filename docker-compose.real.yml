@@ -1,4 +1,4 @@
-# 本物のキー（backend/.env）で、Docker から動かすための上書き。docker-compose.yml と重ねて使う。
+﻿# 本物のキー（backend/.env）で、Docker から動かすための上書き。docker-compose.yml と重ねて使う。
 #   docker compose -f docker-compose.yml -f docker-compose.real.yml up -d --build   → http://127.0.0.1:8080
 #   docker compose -f docker-compose.yml -f docker-compose.real.yml down            → 停止
 #
@@ -16,4 +16,23 @@ services:
     environment: !override
       ALLOWED_HOSTS: "localhost,127.0.0.1"
       LOCAL_LLM_BASE_URL: "http://host.docker.internal:11434/v1"
-      TEACHER_PHOTO_PATH: "/app/demo-assets/teacher.jpg"
+      # 先生の写真。画面の「デモ」は TEACHER_PHOTO_PATH、「本番」は LIPSYNC_FACE_PATH の画像を出す（同じ写真を指す）
+      TEACHER_PHOTO_PATH: "/app/demo-assets/teacher-reference.png"
+      LIPSYNC_FACE_PATH: "/app/demo-assets/teacher-reference.png"
+      # デモで先生の場所に流す動画（事前に作ったもの）。ファイルが無ければ、写真を出す
+      TEACHER_VIDEO_PATH: "/app/demo-assets/omni-ref-test.mp4"
+      # 1 つの接続元（nginx）から、授業の確認・1 文ごとの音声・映像の取得が重なるため、既定の 30/分では 429 になる
+      RATE_LIMIT_PER_MINUTE: "600"
+      # 授業映像の長さ（秒）。Omni は 1 回に 3〜15 秒まで。料金は秒数に比例する
+      VIDEO_DURATION_SECONDS: "15"
+      # 単元ごとの台本・映像・先生の映像・音声は、ここに保管する（コンテナを作り直しても消えない）。作り直すのは、管理画面で消したときだけ。
+      # 管理画面のトークンは、backend/.env に ADMIN_TOKEN=（運営者が決める長い文字列）を書く。未設定なら、管理画面は使えない
+      LIBRARY_DIR: "/app/library"
+      # 「自分の教材」の授業も、同じ資料なら、台本と映像を 1 度だけ作って使いまわす（ハッカソン用。資料のファイルは保存しない）
+      ORIGINAL_LESSON_LIBRARY: "true"
+      TTS_CACHE_DIR: "/app/library/speech"
+      # 授業映像に登場する先生の参照画像（Omni へ渡す）。ファイルが無ければ、従来どおり人物なしの映像になる
+      VIDEO_REFERENCE_IMAGE_PATH: "/app/demo-assets/teacher-reference.png"
+    volumes:
+      - ./backend/library:/app/library
+

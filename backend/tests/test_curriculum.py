@@ -144,3 +144,40 @@ def test_user_message_wraps_materials_as_data():
     assert "<topic>光合成</topic>" in text
     assert "<materials>\n1. 教材A\n2. 教材B\n</materials>" in text
     assert "<materials>" not in user_message("光合成", "中学生")  # 教材がなければタグも付けない
+
+
+def test_university_units_are_paper_based_and_cite_their_source(store):
+    import re
+
+    units = [u for u in store.units() if u.subject == "大学体験"]
+    assert len(units) >= 6
+    for u in units:
+        assert u.grade == "高校生"
+        chunks = [c for c in store.chunks("大学体験") if c.unit_id == u.id]
+        assert 2 <= len(chunks) <= 4  # RETRIEVAL_TOP_K（既定 4）に収まる。出典を含む断片が、検索で落ちない
+        first = chunks[0].text
+        assert first.startswith("【出典】"), u.id  # 最初の断片に、論文の出典がある
+        assert re.search(r"\((19|20)\d{2}\)", first), u.id  # 発表年
+        assert "批判的に読む" in " ".join(c.text for c in chunks) or "限界" in " ".join(c.text for c in chunks), u.id
+
+
+def test_harder_high_school_units_exist_in_every_main_subject(store):
+    units = store.units()
+    for subject in ("国語", "数学", "理科", "社会", "英語"):
+        assert len([u for u in units if u.subject == subject and u.grade == "高校生"]) >= 2, subject
+
+
+def test_seed_missing_adds_only_new_bundled_units_and_keeps_existing_ones(store):
+    import sqlite3
+
+    with sqlite3.connect(store._path) as db:  # noqa: SLF001 - 古い DB を再現する
+        db.execute("PRAGMA foreign_keys = ON")
+        db.execute("DELETE FROM chunks WHERE unit_id = 'univ-nash-equilibrium'")
+        db.execute("DELETE FROM units WHERE id = 'univ-nash-equilibrium'")
+        db.execute("UPDATE units SET title = '運営者が変えた題名' WHERE id = 'math-pythagoras'")
+
+    assert store.unit("univ-nash-equilibrium") is None
+    assert store.seed_missing() == 1
+    assert store.unit("univ-nash-equilibrium") is not None
+    assert store.unit("math-pythagoras").title == "運営者が変えた題名"  # 既にある単元は触らない
+    assert store.seed_missing() == 0  # 2 回目は何も足さない

@@ -26,7 +26,15 @@ Google AI Challenge（締切 2026-11-30）応募作。HeyGen のアバター先�
 
 ## 仕様上の落とし穴
 
-- **Veo 3.1 は 2026-10-22 に停止。** 動画は `gemini-omni-1.1-flash`（`client.interactions.create`）。英語のプロンプトにする。
+- **Veo 3.1 は 2026-10-22 に停止。** 動画は `gemini-omni-1.2-flash`（`client.interactions.create`。1.1 は 2026-12-03 から 1.2 へ自動転送）。英語のプロンプトにする。
+- **先生の参照画像**（`VIDEO_REFERENCE_IMAGE_PATH`、既定 `backend/demo-assets/teacher-reference.png`）: ファイルがあれば Omni に参照画像として渡し、授業映像に同じ先生が登場して日本語で話す
+  （`lesson_rules.build_video_prompt(with_teacher=True)`。通常の「実在の人物を出さない・声を出さない」の 2 文を置き換える）。**本人の同意のある写真だけ**を置く（`demo-assets/` は Git 管理外）。
+  無ければ従来どおり人物なしの無音の映像。長さは `VIDEO_DURATION_SECONDS`（3〜15、未指定は 10 秒。料金は秒数に比例）。VS Code の動画プレビューは AAC を再生できない（音声は入っている）。
+- **先生の声と見た目**（HeyGen は既定で使わない。`VITE_USE_HEYGEN=true` のビルドで戻せる）: 声は `POST /api/speech`（`services/speech.py`、Gemini の音声合成 `TTS_MODEL`・声 `TTS_VOICE`。
+  文章は 400 字まで、結果は `.cache/speech` に保管）。**本番の動作だけ**で、デモ・モックは 404 → 画面がブラウザの読み上げに戻る（`speech.ts` の `speakTeacher`）。
+  授業のはじめだけ、事前に作った動画（`TEACHER_VIDEO_PATH`、`/api/avatar/video`）で「こんにちは」とあいさつし（`App.tsx` の `greet`）、以降は静止した写真＋音声合成。
+  先生の動画は授業ごとに生成しない（Omni は約 $0.07/秒で、台詞の指定もできないため）。Omni は、`media=video` の単元の映像だけ。
+- **`GOOGLE_API_KEY` が空文字だと、設定では `None` になり、モックで動く**（`/api/health` が `"mock": true`）。Docker の `.env` は `env_file` で渡す。
 - ADK 2.x では `SequentialAgent` が非推奨。`Workflow` を使う。Workflow は前段の出力が後段へ**ユーザーメッセージ**として渡り、元の入力は渡らない。
 - `google_search` は Gemini 系のモデル名でないと拒否される。`output_schema` との併用を避けるため、調査と構造化を 2 段に分けている。
 - HeyGen FULL mode は、`context` を指定しないと内蔵 LLM が応答しない「制限モード」になる。この性質を利用している（`backend/app/services/heygen.py`）。
@@ -56,5 +64,28 @@ Google AI Challenge（締切 2026-11-30）応募作。HeyGen のアバター先�
   **ブラウザだけ**に保存する（localStorage / IndexedDB。シングルアカウント。サーバーには保存しない）。サーバーへ送り返す内容は外部のデータとして、
   大きさ・形・安全フィルター・`sanitize_lesson` を通す（`notebook.py`・`saved.py`）。補強授業は自動では始まらない（ループを学習者が止められる）。
   お気に入りの映像はブラウザが持つ `blob:`。サーバーの `video_url` と取り違えない（`api.videoSrc`、App の `localVideo`）。
+- **単元の台本・映像・先生の映像・音声は「保管庫」に一度だけ作り、消すまで作り直さない**（`backend/app/services/library.py`、`LIBRARY_DIR`。Docker は `./backend/library` をマウント。Git 管理外）。
+  対象は、教材 DB の単元の「授業」（`purpose=lesson`、本物のモード）だけ。保管庫に台本と映像がそろっていれば、`POST /api/lessons` が**その場で ready を返す**（`LessonStore._ready_from_library`。「考えています」の画面を挟まない）。
+  映像は **15 秒 × 2 本**（`Lesson.video_prompt_en`＝前半 / `video_prompt_2_en`＝後半。Omni は 1 回 15 秒まで。`VIDEO_DURATION_SECONDS=15`）。`video_url` → `video2_url` の順に画面が連続再生する（`LessonStage` の `part`）。
+  授業の映像は人物が出ない無音（先生は先生の映像＋音声合成）。先生の映像は `generate(prompt, teacher=True)` だけが参照画像を渡す（`lesson_rules.TEACHER_PROMPT`＝自然に話している動き。口と声は合わない）。
+- **管理画面**（設定ダイアログ →「管理画面を開く」。`backend/app/admin.py`・`/api/admin/*`・`AdminPanel.tsx`）: 単元ごとに台本・映像・先生の映像・音声を、作る／作り直す／削除する。**`backend/.env` の `ADMIN_TOKEN` が未設定（空文字も）なら 404**。認可は `Depends(require_admin)`。
+  費用のかかる操作（映像・先生の映像）は、押したときだけ動く。コンテナ内から直接作るときは `docker compose exec -T -w /app backend python -` に標準入力でスクリプトを渡す（読み取り専用なので `cp` は使えない。Git Bash では `MSYS_NO_PATHCONV=1` が要る）。
+- **単元の教材（`curriculum.json` の `chunks`）は、4 つ以内にまとめる。** 授業を作るときに使われる断片は、上位 4 つだけ（`retrieval_top_k`）。小さく分けすぎると、歴史などの大事な断片が落ちる（アゼルバイジャンの単元で起きた）。1 つは 1000 字まで。
+  資料の授業のスライドの枚数は、単元から作ると 3〜5 枚。多くしたいときは、管理画面の生成 API（`POST /api/admin/units/{id}/generate`）の `minutes`（5 分に 1 枚）を指定して作る。
+  同じ先生の映像は、単元ごとに作らず、`backend/library/teacher/{単元ID}.mp4` へ**コピーして使いまわせる**（費用がかからない）。音声の生成は、API の 1 分あたりの上限（429）に当たることがあり、管理画面側で待ち直す。
+  事実を扱う単元は、出典を `docs/` に残し、食い違う点は「諸説ある」と台本に入れる（例: `docs/sample-lesson-azerbaijan.md`）。
+- **お気に入りの映像の差し替え**（「保存した授業」→「映像を差し替える」。`SavedLessonList.tsx`・`GET /api/library/videos`）: お気に入りの映像は、ブラウザ（IndexedDB）にだけある。デモ環境で作ったモック映像が入っているときは、保管庫の映像（前半・後半）に入れ替える。
+  一覧に出るのは、`backend/library/videos/` の映像だけ（`<名前>.title.txt` が表示名）。「自分の教材」の授業の映像（`orig-` で始まる名前）は、一覧にも配信にも出さない。映像を足すときは、`videos/<名前>.mp4`（と `<名前>-2.mp4`）を置く（例: `showcase-azerbaijan`）。
+  「自分の教材」の授業を保管庫に入れて使いまわすのは、`ORIGINAL_LESSON_LIBRARY=true` のときだけ（既定は無効。目的が授業のものだけ。資料のファイルは保存しない）。お気に入りは、映像の前半・後半の両方を保存する（`video` / `video2`）。
+- 先生の映像（`LessonStage` の `talkSrc`）: **話している間だけ**無音でくり返し、止まっているときは最初のコマ。あいさつ（`App.greet`）は「こんにちは。」を音声合成で話し、**声が終わったら終わる**。
+  **React の `key` に、あいさつ用と先生の映像で同じ URL を使わない**（重なると、片方の動画が画面から消えずに残る。`clip:` / `talk:` の接頭辞で分けてある）。
+- **画面の確認は、描画して測る**: Edge をヘッドレスで動かし（CDP）、`.stage__teacher` などの位置・大きさ・はみ出しを数字で検査し、スクリーンショットを見る。先生の領域は、`.stage__screen` の残りの高さに収める（`theme.css` 末尾の「収める」ルール）。
+  `hidden` 属性は、`display` を指定したクラスに負ける（`.stage video[hidden]` に `!important` を付けてある）。nginx の入口 HTML は `no-cache`。
 - モックモードでも動画をキャッシュへ書く。Docker は読み取り専用なので、`/app/.cache` の tmpfs に `mode=1777` が必要（非 root が書けない）。
 - モック映像 `backend/app/assets/mock_lesson.mp4` は、Edge の MediaRecorder で作った差し替え可能なダミー。
+
+## この PC でテストを動かすときの注意
+
+- フロントの `npm test` は **PowerShell から**実行する。Bash ツール経由だと、`Vitest failed to find the current suite` で全件が落ちることがある。
+- バックエンドの pytest は `--basetemp=<書き込める場所>` を付ける。既定の一時領域に書けないと、`tmp_path` を使うテストが PermissionError になる。
+- 未実装・未検証の一覧は [docs/remaining-work.md](docs/remaining-work.md)。

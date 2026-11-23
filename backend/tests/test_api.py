@@ -7,9 +7,9 @@ def test_health_reports_mock(client):
     assert client.get("/api/health").json() == {"status": "ok", "mock": True}
 
 
-def test_curriculum_lists_five_subjects_with_units(client):
+def test_curriculum_lists_six_subjects_with_units(client):
     body = client.get("/api/curriculum").json()
-    assert [s["subject"] for s in body["subjects"]] == ["国語", "数学", "理科", "社会", "英語"]
+    assert [s["subject"] for s in body["subjects"]] == ["国語", "数学", "理科", "社会", "英語", "大学体験"]
     for subject in body["subjects"]:
         assert subject["units"], subject["subject"]
         for unit in subject["units"]:
@@ -49,10 +49,13 @@ def test_lesson_is_built_from_retrieved_materials(client):
 
 
 def test_media_is_decided_per_unit_by_the_database(client):
-    """動画にするか資料で進めるかは、単元ごとに DB が決める（理科・社会は映像、国語・数学・英語は資料）。"""
+    """動画にするか資料で進めるかは、単元ごとに DB が決める。映像は費用と時間がかかるので、既存の映像の単元以外は資料で進める。"""
     subjects = client.get("/api/curriculum").json()["subjects"]
-    media = {s["subject"]: {u["media"] for u in s["units"]} for s in subjects}
-    assert media == {"国語": {"slides"}, "数学": {"slides"}, "理科": {"video"}, "社会": {"video"}, "英語": {"slides"}}
+    media = {u["id"]: u["media"] for s in subjects for u in s["units"]}
+    assert media["sci-flame-reaction"] == media["sci-photosynthesis"] == media["soc-sekigahara"] == "video"
+    assert media["math-pythagoras"] == media["eng-present-perfect"] == media["kokugo-rashomon"] == "slides"
+    by_subject = {s["subject"]: {u["media"] for u in s["units"]} for s in subjects}
+    assert by_subject["大学体験"] == {"slides"}  # 論文を読む授業は、資料（出典の文字）で進める
 
 
 def test_slides_lesson_has_no_video_and_uses_resource_images(client):
@@ -135,3 +138,35 @@ def test_avatar_session_upstream_failure_is_502_without_details(settings):
 
     assert response.status_code == 502
     assert "secret-detail" not in response.text
+
+
+def test_chat_think_mode_asks_back_and_direct_mode_answers(client):
+    lesson_id = client.post("/api/lessons", json={"unit_id": "sci-photosynthesis"}).json()["id"]
+    wait_for_lesson(client, lesson_id)
+
+    think = client.post(f"/api/lessons/{lesson_id}/chat", json={"message": "なぜ緑なの？", "mode": "think"})
+    direct = client.post(f"/api/lessons/{lesson_id}/chat", json={"message": "なぜ緑なの？", "mode": "direct"})
+
+    assert think.status_code == direct.status_code == 200
+    assert "どう考える" in think.json()["reply"]  # すぐには答えず、考えを促す
+    assert "どう考える" not in direct.json()["reply"]
+
+
+def test_chat_rejects_unknown_mode(client):
+    lesson_id = client.post("/api/lessons", json={"unit_id": "sci-photosynthesis"}).json()["id"]
+    wait_for_lesson(client, lesson_id)
+    assert client.post(f"/api/lessons/{lesson_id}/chat", json={"message": "こんにちは", "mode": "other"}).status_code == 422
+
+
+def test_unit_test_purpose_makes_an_eight_question_slide_test(client):
+    created = client.post("/api/lessons", json={"unit_id": "sci-photosynthesis", "purpose": "unit_test"})
+    assert created.status_code == 202
+    view = wait_for_lesson(client, created.json()["id"])
+
+    assert view["purpose"] == "unit_test"
+    assert view["media"] == "slides"  # テストは映像を作らない
+    assert len(view["lesson"]["quiz"]) == 8
+
+
+def test_lesson_purpose_for_units_only_allows_lesson_or_unit_test(client):
+    assert client.post("/api/lessons", json={"unit_id": "sci-photosynthesis", "purpose": "weakness"}).status_code == 422

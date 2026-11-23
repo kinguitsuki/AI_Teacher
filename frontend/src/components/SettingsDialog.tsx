@@ -17,10 +17,11 @@ interface Props {
   settings: Settings
   onChange: (settings: Settings) => void
   onClose: () => void
+  onOpenAdmin: () => void
 }
 
 /** 設定画面。スライドと先生の幅の比を、スライダーで変える（変更はすぐ画面に反映され、ブラウザに保存される）。 */
-export function SettingsDialog({ open, settings, onChange, onClose, runtimeMode, onRuntimeMode, runtimeDisabled }: Props) {
+export function SettingsDialog({ open, settings, onChange, onClose, runtimeMode, onRuntimeMode, runtimeDisabled, onOpenAdmin }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -80,6 +81,14 @@ export function SettingsDialog({ open, settings, onChange, onClose, runtimeMode,
           {ratioLabel(settings.screenShare)}
         </p>
         <p className="muted">映像の授業（理科・社会）は、映像と先生が同じ場所で入れ替わるため、この比は使いません。</p>
+
+        <div className="settings-dialog__admin">
+          <strong>運営者向け</strong>
+          <p className="muted">授業の台本・映像・先生の映像・音声を、前もって作って保存します。管理トークンが必要です。本番環境でだけ使えます。</p>
+          <button type="button" onClick={onOpenAdmin} disabled={runtimeMode !== 'production'}>
+            管理画面を開く
+          </button>
+        </div>
       </div>
 
       <div className="quiz-dialog__actions settings-dialog__actions">

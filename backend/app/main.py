@@ -7,6 +7,7 @@
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,13 +22,35 @@ from .curriculum import CurriculumStore, Embedder, GeminiEmbedder, Retriever
 from .lessons import Engine, LessonStore
 from .mcp_demo import build_demo_hub
 from .mcp_sources import McpHub, build_hub, load_connectors
-from .routes import Services, router
+from .routes import Services, admin_router, router
 from .scenario import MAX_UPLOAD_BYTES
 from .services.clips import ClipStore
 from .security import RateLimiter
+from .admin import UnitAdmin
+from .services.library import Library
+from .services.speech import GeminiSpeech, SpeechSynthesizer
 from .services.video import MockVideoGenerator, OmniVideoGenerator, VideoCache, VideoGenerator
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+_IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+_MAX_REFERENCE_BYTES = 4 * 1024 * 1024  # 参照画像の大きさの上限（インラインで送るため）
+
+
+def _load_reference_image(path: str | None) -> tuple[bytes | None, str]:
+    """先生の参照画像を読む。無い・大きすぎる・形式が違うときは、使わずに続ける（運営者の置いたファイルだけを読む）。"""
+    if not path:
+        return None, "image/png"
+    file = Path(path)
+    mime = _IMAGE_TYPES.get(file.suffix.lower())
+    if mime is None or not file.is_file():
+        if file.exists() or mime is None:
+            logging.getLogger("ai_teacher.video").warning("先生の参照画像を使いません（PNG / JPEG のファイルのみ）")
+        return None, "image/png"
+    if file.stat().st_size > _MAX_REFERENCE_BYTES:
+        logging.getLogger("ai_teacher.video").warning("先生の参照画像が大きすぎるため、使いません")
+        return None, mime
+    return file.read_bytes(), mime
 
 
 def build_services(
@@ -41,10 +64,12 @@ def build_services(
     local_planner: LessonPlanner | None = None,
     local_responder: ChatResponder | None = None,
     demo_local_ai: bool = False,
+    speech: SpeechSynthesizer | None = None,
 ) -> Services:
     """モックか本物かをここで決める。各引数を渡すと、その部分だけを上書きできる（テスト用）。"""
     curriculum = CurriculumStore(settings.curriculum_db_path)
-    curriculum.seed_if_empty(settings.curriculum_seed_path)
+    if curriculum.seed_if_empty(settings.curriculum_seed_path) == 0 and not settings.curriculum_seed_path:
+        curriculum.seed_missing()  # 同梱の教材が増えたとき、既存の DB にも足す（運営者の独自教材には混ぜない）
 
     if settings.use_mock:
         planner = planner or MockLessonPlanner()
@@ -58,13 +83,25 @@ def build_services(
         planner = planner or AdkLessonPlanner(settings.lesson_model, timeout=settings.agent_timeout_seconds)
         responder = responder or AdkChatResponder(settings.chat_model, timeout=settings.agent_timeout_seconds)
         if video_generator is None and settings.video_enabled:
+            reference, mime = _load_reference_image(settings.video_reference_image_path)
             video_generator = OmniVideoGenerator(
+                reference_image=reference,
+                reference_mime=mime,
                 api_key=settings.google_api_key.get_secret_value(),
                 model=settings.video_model,
                 resolution=settings.video_resolution,
                 timeout=settings.video_timeout_seconds,
+                duration_seconds=settings.video_duration_seconds,
             )
         cache = cache or VideoCache(settings.video_cache_dir)
+        if speech is None and settings.tts_enabled:
+            speech = GeminiSpeech(
+                settings.google_api_key.get_secret_value(),
+                settings.tts_model,
+                settings.tts_voice,
+                settings.tts_cache_dir,
+                timeout=settings.tts_timeout_seconds,
+            )
         embedder = embedder or GeminiEmbedder(settings.google_api_key.get_secret_value(), settings.embedding_model)
 
     # モックでは埋め込みを使わず、文字の重なりで検索する（キーなしでも RAG の流れが動く）
@@ -85,6 +122,7 @@ def build_services(
             local_responder = local_responder or LocalChatResponder(client)
         local_engine = Engine(local_planner, None, None)
 
+    library = Library(settings.library_dir) if (not settings.use_mock and settings.library_dir) else None
     clip_store = ClipStore(settings.clip_dir, settings.lipsync_face_path, settings.lipsync_voice)
     store = LessonStore(
         local=local_engine,
@@ -95,6 +133,8 @@ def build_services(
         cache=cache,
         max_stored=settings.max_stored_lessons,
         max_videos_per_day=settings.max_videos_per_day,
+        library=library,
+        original_library=settings.original_lesson_library,
         mock=settings.use_mock,
         demo_local_ai=demo_local_ai,
     )
@@ -103,8 +143,9 @@ def build_services(
             mcp = build_hub(load_connectors(settings.mcp_connectors_path))
         else:
             mcp = build_demo_hub() if settings.use_mock else McpHub({})  # 本物のモードで設定が無ければ、連携なし
+    admin = UnitAdmin(store, library, curriculum, speech) if library is not None else None
     return Services(
-        settings=settings, store=store, responder=responder, curriculum=curriculum, mcp=mcp, local_responder=local_responder if local_engine else None, clips=clip_store
+        settings=settings, store=store, responder=responder, curriculum=curriculum, mcp=mcp, local_responder=local_responder if local_engine else None, clips=clip_store, speech=speech, admin=admin
     )
 
 
@@ -134,13 +175,14 @@ def create_app(settings: Settings | None = None, **overrides) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.origins,  # ワイルドカードは使わない
-        allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type", "X-Demo-Code", "X-Runtime-Mode"],
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Content-Type", "X-Demo-Code", "X-Runtime-Mode", "Authorization"],
         allow_credentials=False,
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.hosts)
 
     app.include_router(router)
+    app.include_router(admin_router)
     return app
 
 

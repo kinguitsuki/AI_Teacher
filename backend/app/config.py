@@ -6,7 +6,7 @@
 import os
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # HeyGen LiveAvatar のサンドボックスで使える唯一のアバター（Wayne）。
@@ -21,11 +21,23 @@ class Settings(BaseSettings):
     google_api_key: SecretStr | None = None
     lesson_model: str = "gemini-3.8-flash"  # 授業の設計。品質重視
     chat_model: str = "gemini-3.5-flash-lite"  # 生徒との対話。低遅延・低コスト重視
-    video_model: str = "gemini-omni-1.1-flash"  # Veo 3.1 は 2026-10-22 に停止済み。後継の Omni を使う
+    video_model: str = "gemini-omni-1.2-flash"  # Veo 3.1 は 2026-10-22 に停止済み。後継の Omni を使う（1.1 は 2026-12-03 から 1.2 へ自動転送）
     video_resolution: str = "720p"
+    # 動画の長さ（秒）。3〜15。未指定なら API の既定（10 秒）。料金は秒数に比例する（720p で約 $0.07/秒）ので、
+    # 授業にどのくらい要るかを決めるまでは、短く（3〜5 秒）して試す。
+    video_duration_seconds: int | None = Field(default=None, ge=3, le=15)
+    # 先生の参照画像（PNG / JPEG）。置かれていれば、授業映像にこの先生が登場し、日本語で話す。未配置なら従来どおり。
+    # 本人の同意のある写真だけを置く（Git には入れない: backend/demo-assets/ は .gitignore 済み）。
+    video_reference_image_path: str | None = "demo-assets/teacher-reference.png"
     video_enabled: bool = True  # False なら、動画の生成を呼ばない（無料枠で授業だけ試すとき。映像なしで進む）
     video_timeout_seconds: float = 300
     agent_timeout_seconds: float = 120
+    # 先生の声（Gemini の音声合成）。本物のモードだけで動く。使えないとき・無効のときは、画面がブラウザの読み上げに戻る
+    tts_enabled: bool = True
+    tts_model: str = "gemini-3.8-flash-tts"
+    tts_voice: str = "Charon"  # 落ち着いた男性の声。声の名前は AI Studio の音声合成の一覧にあるもの
+    tts_cache_dir: str = ".cache/speech"
+    tts_timeout_seconds: float = 60
 
     # --- ローカル環境（この PC の Qwen など。Ollama・vLLM の OpenAI 互換 API）---
     # トップページの「ローカル」で使う。無料で、キーも要らない。映像とアバターは使わない。接続先は運営者の設定だけ。
@@ -40,6 +52,8 @@ class Settings(BaseSettings):
     demo_llm_enabled: bool = True
     demo_llm_model: str = "qwen3.5-4b-ja"
     teacher_photo_path: str | None = "demo-assets/teacher.jpg"  # デモで表示する先生の写真。未配置ならイラスト
+    # デモで先生の場所に流す動画（事前に Omni で作った、先生が話している映像）。あれば写真の代わりに、くり返し再生する。
+    teacher_video_path: str | None = "demo-assets/omni-ref-test.mp4"
 
     # ローカル環境の先生（口の同期の動画。lipsink_talk）。作るのに音声の約 37 倍かかるので、事前に作る（scripts/prerender_clips.py）
     lipsync_face_path: str | None = None  # 先生の顔画像（サンプル男性など）。未設定なら、イラストの先生
@@ -70,6 +84,13 @@ class Settings(BaseSettings):
     max_videos_per_day: int = 20  # Omni / HeyGen は従量課金。DoS が金銭被害に直結するため上限を設ける
     max_stored_lessons: int = 200
     video_cache_dir: str = ".cache/videos"
+    # 単元ごとの台本・映像・先生の映像の保管庫。一度作ったら、管理画面で消すまで作り直さない（本物のモードだけ。空なら無効）
+    library_dir: str = "library"
+    # 「自分の教材」の授業（目的が授業のものだけ）も、できあがった台本と映像を保管庫に入れて、同じ資料なら使いまわす。
+    # 資料のファイルは保存しないが、授業の内容はサーバーのディスクに残るため、運営者が許可したときだけ（既定は無効）
+    original_lesson_library: bool = False
+    # 管理画面のトークン。未設定なら管理機能は無効（404）。運営者が決める値で、API キーとは別
+    admin_token: SecretStr | None = None
     mock_video_delay_seconds: float = 3.0  # モックでも「映像を準備中」の時間を再現する（テストでは 0）
 
     # --- MCP 連携（外部の学習サービス） ---
