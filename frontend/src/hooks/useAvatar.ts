@@ -1,7 +1,7 @@
 import type { LiveAvatarSession } from '@heygen/liveavatar-web-sdk'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from '../api'
-import { cancelBrowserSpeech, speakWithBrowser, splitForSpeech } from '../speech'
+import { USE_HEYGEN, api } from '../api'
+import { cancelSpeech, prefetchSpeech, speakTeacher, splitForSpeech } from '../speech'
 import type { EnvId } from '../types'
 
 // off: 未接続 / connecting: 接続中 / heygen: HeyGen のアバター / browser: ブラウザの音声で代替
@@ -42,15 +42,15 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
       sessionRef.current = null
       setMode('browser')
       setSpeaking(false)
-      setNotice(message)
+      setNotice(message || null) // 空文字なら、お知らせを出さない
       releaseWaiters()
     },
     [releaseWaiters],
   )
 
   const connect = useCallback((): Promise<void> => {
-    if (runtimeMode === 'demo' || env === 'local') {
-      setMode('browser') // デモとローカル環境は外部サービスへ接続しない
+    if (runtimeMode === 'demo' || env === 'local' || !USE_HEYGEN) {
+      setMode('browser') // デモ・ローカル環境・HeyGen を使わない設定では、外部サービスへ接続しない
       setNotice(null)
       return Promise.resolve()
     }
@@ -63,7 +63,7 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
       try {
         const info = await api.avatarSession()
         if (info.mock || !info.session_token) {
-          fallToBrowser('HeyGen の API キーが未設定のため、ブラウザの音声で話します。')
+          fallToBrowser('') // HeyGen を使っていない（キー未設定）。エラーではないので、お知らせは出さず、ブラウザの音声で話す
           return
         }
 
@@ -121,14 +121,17 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
       const myEpoch = epoch.current
       const speakAll = async () => {
         await connectingRef.current // 接続中なら、ブラウザの音声で先走らず、完了を待つ
-        for (const chunk of splitForSpeech(text)) {
+        const chunks = splitForSpeech(text)
+        for (const [i, chunk] of chunks.entries()) {
           if (epoch.current !== myEpoch) return
           onChunk?.(chunk)
           const session = sessionRef.current
           if (session) {
             await speakOnAvatar(session, chunk)
           } else {
-            await speakWithBrowser(chunk, () => setSpeaking(true))
+            // 先生の声（API）。次の文を先に取って、文と文のあいだの待ちを減らす。使えなければ、ブラウザの読み上げ
+            if (i + 1 < chunks.length) prefetchSpeech(chunks[i + 1])
+            await speakTeacher(chunk, () => setSpeaking(true))
             setSpeaking(false)
           }
         }
@@ -143,7 +146,7 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
   const interrupt = useCallback(() => {
     epoch.current += 1
     sessionRef.current?.interrupt()
-    cancelBrowserSpeech()
+    cancelSpeech()
     setSpeaking(false)
     releaseWaiters()
   }, [releaseWaiters])

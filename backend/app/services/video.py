@@ -78,19 +78,49 @@ class MockVideoGenerator:
 
 
 class OmniVideoGenerator:
-    def __init__(self, api_key: str, model: str, resolution: str, timeout: float) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        resolution: str,
+        timeout: float,
+        duration_seconds: int | None = None,
+        reference_image: bytes | None = None,
+        reference_mime: str = "image/png",
+    ) -> None:
         self._client = genai.Client(api_key=api_key)
         self._model = model
         self._resolution = resolution
         self._timeout = timeout
+        self._duration = duration_seconds  # None なら API の既定（10 秒）
+        # 先生の参照画像（運営者が置いた写真）。あれば、全ての授業映像に、同じ先生が登場する
+        self._reference = base64.b64encode(reference_image).decode() if reference_image else None
+        self._reference_mime = reference_mime
+        self._reference_id = hashlib.sha256(reference_image).hexdigest()[:12] if reference_image else None
 
-    async def generate(self, prompt_en: str) -> bytes:
+    @property
+    def uses_teacher_reference(self) -> bool:
+        return self._reference is not None
+
+    async def generate(self, prompt_en: str, *, teacher: bool = False) -> bytes:
+        """teacher=True のときだけ、先生の参照画像を渡す（先生の映像）。授業の映像は、人物が出ない映像にする。"""
+        if teacher and self._reference is None:
+            raise VideoGenerationError("先生の参照画像が設定されていません")
+        response_format = {"type": "video", "aspect_ratio": "16:9", "resolution": self._resolution}
+        if self._duration is not None:
+            response_format["duration"] = f"{self._duration}s"
+        payload = prompt_en
+        if teacher:
+            payload = [
+                {"type": "image", "data": self._reference, "mime_type": self._reference_mime},
+                {"type": "text", "text": prompt_en},
+            ]
         try:
             interaction = await asyncio.wait_for(
                 self._client.aio.interactions.create(
                     model=self._model,
-                    input=prompt_en,
-                    response_format={"type": "video", "aspect_ratio": "16:9", "resolution": self._resolution},
+                    input=payload,
+                    response_format=response_format,
                 ),
                 timeout=self._timeout,
             )
@@ -107,4 +137,5 @@ class OmniVideoGenerator:
         return base64.b64decode(data)
 
     def cache_key(self, prompt_en: str) -> str:
-        return f"{self._model}|{self._resolution}|{prompt_en}"
+        # 長さを変えたのに、前の長さの動画が返らないよう、キーに含める
+        return f"{self._model}|{self._resolution}|{self._duration}|{self._reference_id}|{prompt_en}"

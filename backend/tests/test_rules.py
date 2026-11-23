@@ -163,3 +163,6 @@ def test_review_flags_speech_unfriendly_text_and_weak_quiz():
 
 def test_video_prompt_asks_for_no_dialogue_since_the_teacher_narrates():
     assert "No spoken dialogue" in build_video_prompt(_good_video_lesson())
+    with_teacher = build_video_prompt(_good_video_lesson(), with_teacher=True)
+    assert "reference image" in with_teacher and "Japanese" in with_teacher
+    assert "No spoken dialogue" not in with_teacher and "Do not show any on-screen text" in with_teacher

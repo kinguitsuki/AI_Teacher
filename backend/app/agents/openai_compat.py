@@ -23,7 +23,7 @@ import httpx
 from ..lesson_rules import LessonRejected, build_lesson_context, parse_lesson_json
 from ..scenario import Scenario
 from ..schemas import Lesson, Source
-from .prompts import CHAT_INSTRUCTION, LESSON_WRITER_INSTRUCTION
+from .prompts import ANSWER_MODES, CHAT_INSTRUCTION, LESSON_WRITER_INSTRUCTION
 
 log = logging.getLogger("ai_teacher.local_llm")
 
@@ -207,8 +207,8 @@ class LocalChatResponder:
         self._max_lessons = max_lessons
         self._max_turns = max_turns
 
-    async def reply(self, *, lesson_id: str, message: str, lesson: Lesson) -> str:
-        system = LOCAL_CHAT_INSTRUCTION.replace("{lesson_context}", build_lesson_context(lesson))
+    async def reply(self, *, lesson_id: str, message: str, lesson: Lesson, mode: str = "direct") -> str:
+        system = LOCAL_CHAT_INSTRUCTION.replace("{answer_mode}", ANSWER_MODES.get(mode, ANSWER_MODES["direct"])).replace("{lesson_context}", build_lesson_context(lesson))
         history = self._history.setdefault(lesson_id, [])
         messages = [{"role": "system", "content": system}, *history, {"role": "user", "content": message}]
         text = await self._client.complete(messages, temperature=0.6)

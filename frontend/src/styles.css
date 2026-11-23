@@ -1232,7 +1232,7 @@ footer {
 .section-heading .eyebrow { margin-bottom: 5px; font-size: .64rem; }
 .section-heading .muted { margin: 8px 0 0; }
 .section-heading__meta { padding-bottom: 3px; }
-.tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .tile { justify-items: start; text-align: left; padding: 22px 18px 14px; gap: 0; min-width: 0; }
 .tile__icon { width: 48px; height: 48px; margin-bottom: 16px; }
 .tile__icon svg { width: 27px; height: 27px; }
@@ -1521,3 +1521,74 @@ footer {
 .notebook__media { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .notebook__media .tab { display: inline-flex; align-items: center; gap: 6px; }
 .notebook__media .ui-icon { width: 16px; height: 16px; }
+
+/* The search starts with the learner's topic, even when they do not know its subject. */
+.home-search { display: grid; gap: 9px; padding: 18px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow-sm); }
+.home-search > label { font-size: .92rem; font-weight: 700; }
+.home-search__field { display: flex; align-items: center; gap: 11px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.home-search__field:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.home-search__field > svg { flex: none; width: 19px; height: 19px; color: var(--muted); }
+.home-search__field input { width: 100%; min-height: 50px; padding: 10px 0; border: 0; outline: none; background: transparent; font-size: 1rem; }
+.home-search__field input:focus-visible { outline: none; }
+.home-search__results { border-top: 1px solid var(--border); padding-top: 8px; }
+.home-search__results p { margin: 4px 0 10px; color: var(--muted); font-size: .8rem; }
+.home-search__results ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.home-search__results li { min-width: 0; }
+.home-search__results button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 78px; padding: 11px 14px; text-align: left; }
+.home-search__results button:hover { border-color: var(--accent); background: var(--tile-bg); }
+.home-search__results button > span { display: grid; gap: 2px; min-width: 0; }
+.home-search__results small { color: var(--accent); font-size: .72rem; font-weight: 700; }
+.home-search__results strong { line-height: 1.4; }
+.home-search__results button > span > span { overflow: hidden; color: var(--muted); font-size: .75rem; text-overflow: ellipsis; white-space: nowrap; }
+.home-search__results button > svg { flex: none; width: 17px; height: 17px; color: var(--accent); }
+
+/* Keep the selected topic and both next steps visible while browsing a long list. */
+.picker--detail .picker__actions { margin-top: 4px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 8px 28px #0002; }
+.picker__selection-format { display: inline-block; margin-left: 8px; color: var(--muted); font-size: .76rem; font-weight: 500; }
+.picker__buttons { align-items: center; }
+.picker__buttons button { min-height: 46px; padding: 9px 16px; }
+.picker__buttons .primary { min-width: 160px; }
+.picker__buttons .primary svg { width: 16px; height: 16px; vertical-align: middle; }
+.stage__top { z-index: 5; }
+.stage__menu { position: relative; color: #e7edff; }
+.stage__menu summary { display: flex; align-items: center; min-height: 40px; padding: 8px 12px; border: 1px solid #ffffff50; border-radius: 10px; cursor: pointer; font-size: .78rem; list-style: none; white-space: nowrap; }
+.stage__menu summary::-webkit-details-marker { display: none; }
+.stage__menu summary::after { content: '⌄'; margin-left: 8px; font-size: 1rem; line-height: 1; }
+.stage__menu[open] summary::after { transform: rotate(180deg); }
+.stage__menu-panel { position: absolute; top: calc(100% + 6px); right: 0; display: grid; gap: 6px; min-width: 190px; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 30px #0005; }
+.stage__menu-panel button { width: 100%; color: var(--text); text-align: left; white-space: nowrap; }
+.stage__menu-panel button:hover { background: var(--tile-bg); }
+
+@media (max-width: 700px) {
+  .home-search { padding: 14px; }
+  .home-search__results ul { grid-template-columns: 1fr; }
+  .picker--detail .picker__actions { bottom: max(8px, env(safe-area-inset-bottom)); margin-inline: -8px; padding: 12px; }
+  .picker__selection { width: 100%; }
+  .picker__buttons { display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: 8px; }
+  .picker__buttons button { min-width: 0; width: 100%; padding: 8px; font-size: .78rem; line-height: 1.3; }
+  .picker__buttons .primary { min-width: 0; }
+  .picker__buttons .primary svg { display: none; }
+  .stage__menu summary { min-height: 34px; padding: 6px 9px; font-size: .68rem; }
+}
+
+/* スライドの授業: 先生の枠から中身がはみ出して、下の字幕に重ならないようにする。
+   画面が低いときは、アイコンを小さくし、ひとことは隠す（字幕に、同じ内容が出るため） */
+.stage--slides .teacher { overflow: hidden; gap: 6px; }
+.stage--slides .teacher__avatar { width: clamp(44px, 13vh, 126px); margin-bottom: 4px; }
+@media (max-height: 900px) {
+  .stage--slides .teacher__hint { display: none; }
+}
+
+/* 質問バーの上の「答え方」と「質問の例」は、1 段にまとめる（授業の画面が、下に取られすぎないように） */
+.askbar__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; width: 100%; max-width: 1200px; margin: 0 auto 6px; }
+.askbar__tools:empty { display: none; }
+.askbar__tools .askbar__mode { flex: none; width: auto; margin: 0; }
+.askbar__tools .askbar__chips { flex: 1 1 0; min-width: 0; margin: 0; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.askbar__tools .askbar__chips button { flex: none; min-height: 30px; padding: 4px 11px; font-size: .76rem; white-space: nowrap; }
+@media (max-height: 900px) {
+  .askbar { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .stage__bottom { gap: 4px; padding-top: 8px; padding-bottom: 8px; }
+}
+@media (max-width: 900px) {
+  .askbar__tools .askbar__chips { flex-basis: 100%; }
+}

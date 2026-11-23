@@ -53,3 +53,15 @@ def enforce_access_code(request: Request) -> None:
     # 比較時間から一致した長さが漏れないよう、定数時間で比較する
     if not hmac.compare_digest(provided.encode(), expected.encode()):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "アクセスコードが正しくありません。")
+
+
+def require_admin(request: Request) -> None:
+    """管理画面の認可。ADMIN_TOKEN が未設定なら機能ごと無効（404）。パスではなく、このエンドポイントの Depends で判定する。"""
+    settings: Settings = request.app.state.settings
+    if settings.admin_token is None or not settings.admin_token.get_secret_value():  # 空文字も「未設定」
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "管理機能は無効です")
+    request.app.state.limiter.check(client_key(request))
+    header = request.headers.get("authorization", "")
+    provided = header[7:] if header.lower().startswith("bearer ") else ""
+    if not hmac.compare_digest(provided.encode(), settings.admin_token.get_secret_value().encode()):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "トークンが正しくありません。")

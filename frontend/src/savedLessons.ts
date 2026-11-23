@@ -15,7 +15,8 @@ export interface SavedLesson {
   media: Media
   references: string[]
   lesson: Lesson
-  video: Blob | null // 映像の授業で、生成された映像（取り出せなかったときは null）
+  video: Blob | null // 映像の授業で、生成された映像（取り出せなかったときは null）。前半
+  video2?: Blob | null // 映像の後半（あれば）。前半のあとにつづけて再生する
 }
 
 export interface SavedStore {
@@ -41,6 +42,7 @@ export async function saveLesson(
   view: LessonView,
   fetchVideo: () => Promise<Blob>,
   now: number,
+  fetchVideo2?: () => Promise<Blob>,
 ): Promise<SavedLesson> {
   const lesson = view.lesson
   if (!lesson) throw new Error('授業の準備が終わってから保存してください。')
@@ -57,6 +59,15 @@ export async function saveLesson(
       video = null
     }
   }
+  let video2: Blob | null = null
+  if (video && view.video2_url && fetchVideo2) {
+    try {
+      const blob = await fetchVideo2()
+      video2 = blob.size > 0 && blob.size <= VIDEO_MAX_BYTES ? blob : null
+    } catch {
+      video2 = null
+    }
+  }
   const item: SavedLesson = {
     id,
     savedAt: now,
@@ -68,6 +79,7 @@ export async function saveLesson(
     references: view.references,
     lesson,
     video,
+    video2,
   }
   await store.put(item)
   return item
@@ -146,7 +158,7 @@ export function isSaved(value: unknown): value is SavedLesson {
     v.topic.length > 0 &&
     typeof v.subject === 'string' &&
     typeof v.grade === 'string' &&
-    (v.purpose === 'lesson' || v.purpose === 'weakness' || v.purpose === 'practice') &&
+    (v.purpose === 'lesson' || v.purpose === 'weakness' || v.purpose === 'practice' || v.purpose === 'unit_test') &&
     (v.media === 'video' || v.media === 'slides') &&
     Array.isArray(v.references) &&
     typeof lesson === 'object' &&
@@ -155,6 +167,7 @@ export function isSaved(value: unknown): value is SavedLesson {
     typeof lesson.intro === 'string' &&
     Array.isArray(lesson.quiz) &&
     Array.isArray(lesson.slides) &&
-    (v.video === null || v.video instanceof Blob)
+    (v.video === null || v.video instanceof Blob) &&
+    (v.video2 === undefined || v.video2 === null || v.video2 instanceof Blob)
   )
 }

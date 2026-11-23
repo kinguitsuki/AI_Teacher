@@ -1,0 +1,13 @@
+# TLS を検査するソフト（Norton など）がある PC 専用の上書き。コンテナの「実行時」にも、そのルート証明書を信頼させる。
+#   docker compose -f docker-compose.yml -f docker-compose.real.yml -f docker-compose.norton.yml up -d
+#
+# - これが無いと、動いているコンテナが Google の API につなげない（CERTIFICATE_VERIFY_FAILED）。
+#   ビルド時の信頼（EXTRA_CA_PEM）とは別で、実行時の通信にも要る。
+# - docker/ca-bundle.pem は、公開の証明書（certifi）に、この PC のルート証明書を足したもの。TLS の検証は無効にしない。
+#   作り方は README の「本物を動かす」を参照。Git には入れない（.gitignore 済み）。
+services:
+  backend:
+    environment:
+      SSL_CERT_FILE: "/certs/ca-bundle.pem"
+    volumes:
+      - ./docker/ca-bundle.pem:/certs/ca-bundle.pem:ro

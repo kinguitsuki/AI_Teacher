@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { api } from '../api'
+import { api, type LibraryVideoSet } from '../api'
 import { GRADES, countByGrade, filterUnits, unitsOf, type GradeFilter } from '../curriculum'
 import { SUBJECTS, type CurriculumSubject, type Media, type Purpose } from '../types'
 import type { NotebookEntry } from '../notebook'
 import type { SavedLesson } from '../savedLessons'
+import { describeRecord, type UnitHistory } from '../testHistory'
 import { McpForm } from './McpForm'
 import { OriginalForm } from './OriginalForm'
 import { SavedLessonList } from './SavedLessonList'
@@ -18,6 +19,7 @@ const SUBJECT_COPY: Record<string, { label: string; description: string; color: 
   理科: { label: 'SCIENCE', description: '身のまわりの不思議を探ろう', color: 'green' },
   社会: { label: 'SOCIAL STUDIES', description: '世界とつながる学びを', color: 'amber' },
   英語: { label: 'ENGLISH', description: '新しいことばで世界を広げよう', color: 'violet' },
+  大学体験: { label: 'UNIVERSITY', description: '論文を読んで、大学の学びを体験しよう', color: 'rose' },
 }
 
 /**
@@ -25,7 +27,7 @@ const SUBJECT_COPY: Record<string, { label: string; description: string; color: 
  * 間違いノートから補強授業を作る / お気に入りに保存した授業を見返す
  */
 export type StartRequest =
-  | { unitId: string }
+  | { unitId: string; purpose?: 'lesson' | 'unit_test' } // unit_test: その単元のテスト（自己学習）
   | { original: { file: File; media: Media; minutes?: number; purpose: Purpose; focus?: string } }
   | { mcp: { itemId: string; media: Media; purpose: Purpose } }
   | { notebook: NotebookEntry[]; media: Media }
@@ -42,6 +44,8 @@ interface Props {
   saved: SavedLesson[] // お気に入りに保存した授業
   savedAvailable: boolean // このブラウザで保存先が使えるか
   onRemoveSaved: (item: SavedLesson) => void
+  onReplaceVideo: (item: SavedLesson, set: LibraryVideoSet) => Promise<void>
+  history?: UnitHistory // 単元テストの成績（前回・最高）
 }
 
 /**
@@ -49,13 +53,14 @@ interface Props {
  *   ① 教科のタイル（アイコン付きのボックス）を選ぶ
  *   ② その教科の単元のタイルを、学年で絞り込んで選び、「授業を始める」を押す
  */
-export function CurriculumPicker({ busy, pdfSupported, onSubmit, notebook, saved, savedAvailable, onRemoveSaved }: Props) {
+export function CurriculumPicker({ busy, pdfSupported, onSubmit, notebook, saved, savedAvailable, onRemoveSaved, onReplaceVideo, history = {} }: Props) {
   const [subjects, setSubjects] = useState<CurriculumSubject[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [subject, setSubject] = useState<string | null>(null)
   const [grade, setGrade] = useState<GradeFilter>('すべて')
   const [unitId, setUnitId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [homeQuery, setHomeQuery] = useState('')
   const [mode, setMode] = useState<'choose' | 'new' | 'saved'>('choose') // オリジナル・MCP連携: 新しく作る / 保存した授業を見る
   const sectionRef = useRef<HTMLElement>(null)
   const didNavigate = useRef(false)
@@ -84,6 +89,18 @@ export function CurriculumPicker({ busy, pdfSupported, onSubmit, notebook, saved
     setMode('choose')
   }
 
+  const openUnit = (nextSubject: string, nextUnitId: string) => {
+    chooseSubject(nextSubject)
+    setUnitId(nextUnitId)
+  }
+
+  const homeNeedle = homeQuery.trim().toLocaleLowerCase('ja')
+  const homeMatches = homeNeedle && subjects
+    ? subjects.flatMap((group) => group.units
+        .filter((unit) => `${group.subject} ${unit.grade} ${unit.title} ${unit.summary}`.toLocaleLowerCase('ja').includes(homeNeedle))
+        .map((unit) => ({ subject: group.subject, unit })))
+    : []
+
   const error = loadFailed && (
     <p role="alert" className="notice notice--error">
       教科の一覧を読み込めませんでした。{' '}
@@ -99,9 +116,20 @@ export function CurriculumPicker({ busy, pdfSupported, onSubmit, notebook, saved
       <>
       <LearningIntro />
       <section id="curriculum" ref={sectionRef} tabIndex={-1} className="picker picker--subjects" aria-label="授業の選択">
-        <div className="section-heading"><div><p className="eyebrow">LET'S LEARN</p><h2>今日は、何を学ぼう？</h2><p className="muted">気になる教科を選んで、学びの一歩を。</p></div><span className="section-heading__meta">5教科から選べます</span></div>
+        <div className="section-heading"><div><p className="eyebrow">LET'S LEARN</p><h2>今日は、何を学ぼう？</h2><p className="muted">教科を選ぶか、学びたいことを検索してください。</p></div><span className="section-heading__meta">教科から選ぶ</span></div>
         {error}
         {!subjects && !loadFailed && <p className="muted" role="status"><span className="spinner" aria-hidden="true" /> 教材を読み込んでいます…</p>}
+        <div className="home-search">
+          <label htmlFor="home-unit-search">学びたいことから探す</label>
+          <div className="home-search__field"><UiIcon name="search" /><input id="home-unit-search" type="search" value={homeQuery} disabled={busy || !subjects} onChange={(event) => setHomeQuery(event.target.value)} placeholder="例：一次方程式、光合成、現在完了形" /></div>
+          {homeNeedle && subjects && (
+            <div className="home-search__results" role="region" aria-label="単元の検索結果">
+              <p role="status">{homeMatches.length ? `${homeMatches.length}件の単元が見つかりました` : '該当する単元がありません。別の言葉で探してください。'}</p>
+              {homeMatches.length > 0 && <ul>{homeMatches.slice(0, 8).map(({ subject: matchSubject, unit }) => <li key={unit.id}><button type="button" disabled={busy} onClick={() => openUnit(matchSubject, unit.id)}><span><small>{matchSubject} ・ {unit.grade}</small><strong>{unit.title}</strong><span>{unit.summary}</span></span><UiIcon name="arrow" /></button></li>)}</ul>}
+              {homeMatches.length > 8 && <p>最初の8件を表示しています。言葉を追加すると絞り込めます。</p>}
+            </div>
+          )}
+        </div>
         <div className="tiles" role="group" aria-label="教科">
           {SUBJECTS.map((s) => {
             const count = subjects ? unitsOf(subjects, s).length : 0
@@ -157,7 +185,7 @@ export function CurriculumPicker({ busy, pdfSupported, onSubmit, notebook, saved
             ← 戻る
           </button>
         </div>
-        <SavedLessonList items={saved} available={savedAvailable} busy={busy} onOpen={(item) => onSubmit({ saved: item })} onRemove={onRemoveSaved} />
+        <SavedLessonList items={saved} available={savedAvailable} busy={busy} onOpen={(item) => onSubmit({ saved: item })} onRemove={onRemoveSaved} onReplaceVideo={onReplaceVideo} />
       </>
     )
     return (
@@ -252,10 +280,21 @@ export function CurriculumPicker({ busy, pdfSupported, onSubmit, notebook, saved
       </ul>
 
       <div className="picker__actions">
-        <div className="picker__selection" aria-live="polite"><span className="muted">{selected ? '選択中の単元' : '学びたい単元をひとつ選びましょう'}</span>{selected && <strong>{selected.grade} ・ {selected.title} ・ {selected.media === 'video' ? '映像' : '資料'}</strong>}</div>
-        <button type="button" className="primary" disabled={busy || !selected} onClick={() => selected && onSubmit({ unitId: selected.id })}>
-          {busy ? '準備中…' : '授業を始める'} <UiIcon name="arrow" />
-        </button>
+        <div className="picker__selection" aria-live="polite"><span className="muted">{selected ? 'この単元で学ぶ' : 'まず単元を選んでください'}</span>{selected && <strong>{selected.grade} ・ {selected.title} <span className="picker__selection-format">{selected.media === 'video' ? '映像の授業' : '資料の授業'}</span></strong>}</div>
+        <div className="picker__buttons">
+          <button
+            type="button"
+            className="picker__test"
+            disabled={busy || !selected}
+            title="授業を見ずに、この単元の確認テストに挑戦します"
+            onClick={() => selected && onSubmit({ unitId: selected.id, purpose: 'unit_test' })}
+          >
+            テストだけ受ける{selected && describeRecord(history[selected.id]) && <small> （{describeRecord(history[selected.id])}）</small>}
+          </button>
+          <button type="button" className="primary" disabled={busy || !selected} onClick={() => selected && onSubmit({ unitId: selected.id })}>
+            {busy ? '準備中…' : '授業を始める'} <UiIcon name="arrow" />
+          </button>
+        </div>
       </div>
     </section>
   )

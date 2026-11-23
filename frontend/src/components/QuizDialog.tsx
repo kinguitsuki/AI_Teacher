@@ -118,12 +118,22 @@ export function QuizDialog({ open, items, onClose, onFinish }: Props) {
 
       {state.done && (
         <div className="quiz-dialog__body">
-          <p className="quiz-dialog__score">
-            <strong>{state.score}</strong> / {items.length} 問正解
-          </p>
+          <div
+            className="score-ring"
+            style={{ '--pct': `${Math.round((state.score / Math.max(items.length, 1)) * 100)}%` } as React.CSSProperties}
+            role="img"
+            aria-label={`${items.length} 問中 ${state.score} 問正解`}
+          >
+            <p className="quiz-dialog__score">
+              <strong>{state.score}</strong> / {items.length} 問正解
+            </p>
+          </div>
           <p className="quiz-dialog__praise">
             {state.score === items.length ? '全問正解！すばらしい！' : state.score * 2 >= items.length ? 'よくできました。間違えた問題を見直そう。' : 'もう一度授業を見直して、再挑戦しよう。'}
           </p>
+          {state.score < items.length && (
+            <p className="muted">間違えた問題は「間違いノート」に入りました。あとで、弱点を補強する授業にできます。</p>
+          )}
           <ol className="quiz-dialog__recap">
             {items.map((q, i) => (
               <li key={i} className={isCorrect(q, state.answers[i] ?? null) ? 'ok' : 'ng'}>

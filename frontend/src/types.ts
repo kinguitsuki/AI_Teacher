@@ -16,6 +16,7 @@ export interface Slide {
 }
 
 export type Media = 'video' | 'slides' // 映像で見せる / 資料（まとめ・画像）で対話しながら進める
+export type AnswerMode = 'think' | 'direct' // まず自分で考えてから教わる / すぐ教えてもらう（先生の質問への答え方）
 
 export interface Lesson {
   allowed: boolean
@@ -38,7 +39,7 @@ export type LessonStatus = 'planning' | 'planned' | 'ready' | 'refused' | 'faile
 export type VideoStatus = 'pending' | 'generating' | 'ready' | 'skipped' | 'failed'
 export type Grade = '小学生' | '中学生' | '高校生'
 
-export const SUBJECTS = ['国語', '数学', '理科', '社会', '英語'] as const
+export const SUBJECTS = ['国語', '数学', '理科', '社会', '英語', '大学体験'] as const
 
 export interface CurriculumUnit {
   id: string
@@ -67,7 +68,7 @@ export interface McpItem {
   summary: string
 }
 
-export type Purpose = 'lesson' | 'weakness' | 'practice' // ふつうの授業 / 弱点の補強授業 / 対策テスト
+export type Purpose = 'lesson' | 'weakness' | 'practice' | 'unit_test' // ふつうの授業 / 弱点の補強授業 / 対策テスト / 単元テスト（教材 DB の単元から作る）
 
 export interface LessonView {
   id: string
@@ -82,6 +83,7 @@ export interface LessonView {
   lesson: Lesson | null
   sources: Source[]
   video_url: string | null
+  video2_url?: string | null // 映像の後半。あれば、video_url のあとにつづけて再生する
   mock: boolean
   demo_local_ai?: boolean
   message: string | null

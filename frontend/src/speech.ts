@@ -1,3 +1,5 @@
+import { ApiError, api, getRuntimeMode } from './api'
+
 // 長い台本を、アバターに話させやすい長さに分ける。
 // 1 文ずつ送り、1 つ話し終わるのを待ってから次を送る（キューの仕様に依存しないため）。
 
@@ -55,4 +57,70 @@ export function speakWithBrowser(text: string, onStart?: () => void): Promise<vo
 
 export function cancelBrowserSpeech(): void {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel()
+}
+
+// --- 先生の声（Gemini の音声合成 API）。使えないときは、ブラウザの読み上げに戻る ---------------------------------
+
+// 次の文を先に取っておく（文と文のあいだの待ちを減らす）。再生に使ったら、取り除く
+const prefetched = new Map<string, Promise<Blob>>()
+let active: { abort: AbortController; audio: HTMLAudioElement | null; finish: () => void } | null = null
+let unavailableIn: string | null = null // 404（モック・無効）が返った動作モード。そのモードでは、以降は API を呼ばない
+const apiUnavailable = () => unavailableIn === getRuntimeMode()
+
+export function prefetchSpeech(text: string): void {
+  if (apiUnavailable() || prefetched.has(text)) return
+  const request = api.speech(text)
+  request.catch(() => prefetched.delete(text)) // 失敗は、再生のときに、ブラウザの読み上げへ回す
+  prefetched.set(text, request)
+}
+
+function playBlob(blob: Blob, onStart?: () => void): Promise<void> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob)
+    const audio = new Audio(url)
+    const finish = () => {
+      URL.revokeObjectURL(url)
+      audio.onended = audio.onerror = null
+      if (active && active.audio === audio) active = null
+      resolve()
+    }
+    if (active) active.audio = audio
+    if (active) active.finish = finish
+    audio.onplaying = () => onStart?.()
+    audio.onended = finish
+    audio.onerror = finish
+    audio.play().catch(finish) // 自動再生が止められても、授業の進行は止めない
+  })
+}
+
+/** 先生の声で話す。API の声を優先し、使えない・失敗したときは、ブラウザの読み上げで話す。 */
+export async function speakTeacher(text: string, onStart?: () => void): Promise<void> {
+  const abort = new AbortController()
+  const me = { abort, audio: null as HTMLAudioElement | null, finish: () => {} }
+  active = me
+  try {
+    if (apiUnavailable()) throw new Error('unavailable')
+    const pending = prefetched.get(text) ?? api.speech(text, abort.signal)
+    prefetched.delete(text)
+    const blob = await pending
+    if (abort.signal.aborted) return
+    await playBlob(blob, onStart)
+  } catch (e) {
+    if (abort.signal.aborted) return
+    if (e instanceof ApiError && e.status === 404) unavailableIn = getRuntimeMode()
+    if (active === me) active = null
+    await speakWithBrowser(text, onStart)
+  }
+}
+
+/** 話を止める（API の声・ブラウザの読み上げの、どちらも）。 */
+export function cancelSpeech(): void {
+  if (active) {
+    active.abort.abort()
+    active.audio?.pause()
+    active.finish()
+    active = null
+  }
+  prefetched.clear()
+  cancelBrowserSpeech()
 }

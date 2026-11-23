@@ -91,3 +91,19 @@ def test_chat_session_keeps_history_across_turns():
 
     assert asyncio.run(two_turns()) == "二つ目の答え。"
     assert "最初の質問" in str(llm.requests[1].contents)  # 同じ授業の会話履歴が引き継がれる
+
+
+def test_chat_answer_mode_changes_the_instruction():
+    lesson, _ = asyncio.run(MockLessonPlanner().plan(lesson_id="x", topic="光合成", grade="中学生"))
+
+    def instruction_for(mode: str, lesson_id: str) -> str:
+        llm = ScriptedLlm(replies=["はい。"])
+        asyncio.run(AdkChatResponder(llm).reply(lesson_id=lesson_id, message="なぜ？", lesson=lesson, mode=mode))
+        return _system_instruction(llm.requests[0])
+
+    think = instruction_for("think", "f" * 32)
+    direct = instruction_for("direct", "g" * 32)
+    assert "まず自分で考える" in think and "答えを先に言わない" in think
+    assert "答えを先に言う" in direct and "まず自分で考える" not in direct
+    assert "{answer_mode}" not in think + direct  # プレースホルダーが残らない
+    assert "正確な答えをすぐに言う" in think  # 考えさせっぱなしにしない（家庭教師としての正確さ）

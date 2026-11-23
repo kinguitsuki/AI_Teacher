@@ -30,8 +30,8 @@ def slide_limit(minutes: int | None) -> int:
 
 
 # 授業の目的。lesson = ふつうの授業 / weakness = 答案・間違えた問題から弱点を分析して補強する授業 / practice = 弱点の対策テスト
-PURPOSES = ("lesson", "weakness", "practice")
-QUIZ_LIMIT = {"lesson": 3, "weakness": 5, "practice": 8}  # 目的ごとのクイズの上限（対策テストは問題数が多い）
+PURPOSES = ("lesson", "weakness", "practice", "unit_test")  # unit_test = 教材 DB の単元のテスト（自己学習）
+QUIZ_LIMIT = {"lesson": 3, "weakness": 5, "practice": 8, "unit_test": 8}  # 目的ごとのクイズの上限（テストは問題数が多い）
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
@@ -109,6 +109,7 @@ def sanitize_lesson(lesson: Lesson, media: str = "video", minutes: int | None = 
             "key_points": [_clip(p, 120) for p in lesson.key_points if p.strip()][:5],
             "quiz": quiz,
             "video_prompt_en": _clip(lesson.video_prompt_en, 800) if media == "video" else "",
+            "video_prompt_2_en": _clip(lesson.video_prompt_2_en, 800) if media == "video" else "",
             "slides": slides,
         }
     )
@@ -126,8 +127,22 @@ def attach_slide_images(lesson: Lesson, chunks: Sequence[Chunk]) -> Lesson:
     return lesson.model_copy(update={"slides": slides})
 
 
-def build_video_prompt(lesson: Lesson) -> str:
-    return lesson.video_prompt_en.strip() + VIDEO_PROMPT_SUFFIX
+# 先生の参照画像（運営者が置いた、本人の同意のある写真）を渡すときの指定。
+# 通常の指定にある「実在の人物を出さない」「声を出さない」を、この 2 文に置き換える。
+VIDEO_PROMPT_SUFFIX_WITH_TEACHER = (
+    " Educational and age-appropriate. Single continuous shot with smooth, steady motion and clean, undistorted shapes."
+    " Do not show any on-screen text, logos or brand names."
+    " The teacher from the reference image appears on screen as the lesson's instructor, and keeps the same face, hair and suit."
+    " The teacher looks at the camera and says one short, friendly sentence in Japanese about the topic,"
+    " with a clear natural voice and natural lip movement, then continues the demonstration."
+)
+
+
+def build_video_prompt(lesson: Lesson, with_teacher: bool = False, part: int = 1) -> str:
+    """part=1 が前半、part=2 が後半（つづき）。"""
+    suffix = VIDEO_PROMPT_SUFFIX_WITH_TEACHER if with_teacher else VIDEO_PROMPT_SUFFIX
+    body = lesson.video_prompt_2_en if part == 2 else lesson.video_prompt_en
+    return body.strip() + suffix
 
 
 _SPOKEN_BAD = re.compile(r"[*#`]|https?://|\\\(|\$\$|\^")  # 声に出す文に混ざると、読み上げで不自然になる記号
@@ -161,7 +176,7 @@ def review_lesson(lesson: Lesson, media: str = "video") -> list[str]:
         low, high = VIDEO_PROMPT_WORDS
         if not low <= words <= high:
             notes.append(f"動画プロンプトの語数が目安（{low}〜{high}）の外（{words} 語）")
-        if re.search(r"[぀-ヿ一-鿿]", lesson.video_prompt_en):  # ひらがな・カタカナ・漢字
+        if re.search(r"[぀-ヿ一-鿿]", lesson.video_prompt_en + lesson.video_prompt_2_en):  # ひらがな・カタカナ・漢字
             notes.append("動画プロンプトに日本語が混ざっている（英語だけにする）")
     else:
         if not 3 <= len(lesson.slides):
@@ -209,3 +224,52 @@ def user_message(
     if scenario is not None and scenario.text:
         message += f"\n<scenario>\n{_clip(scenario.text, 20_000)}\n</scenario>"
     return message
+
+
+# ---- 管理画面の「事前に作る」ためのもの ----
+TEACHER_PROMPT = (
+    "The person in the reference image, a Japanese teacher, sits exactly as in the reference image,"
+    " with the same face, hair, suit and the same background as the reference image."
+    " He is explaining a lesson to students, speaking continuously and naturally in Japanese while looking at the camera."
+    " Natural, clear lip movement while speaking, a calm friendly expression, soft blinks, small nods and a few gentle hand gestures."
+    " Static camera and steady framing for the whole clip. The first and last moments are in the same relaxed pose, so the clip can loop smoothly."
+    " Do not show any on-screen text, subtitles, logos or brand names."
+)
+
+
+def build_teacher_prompt() -> str:
+    """先生の映像の英語プロンプト。自然に話している動きにする（台詞は指定できない。再生は無音で、声は音声合成。話している間だけ流す）。"""
+    return TEACHER_PROMPT
+
+
+SPEECH_SENTENCE_END = re.compile(r"(?<=[。！？!?\n])")
+GREETING_TEXT = "こんにちは。"
+
+
+def split_for_speech(text: str, max_length: int = 120) -> list[str]:
+    """画面（frontend/src/speech.ts の splitForSpeech）と同じ分け方。同じ文を同じ区切りで合成して、キャッシュを共有する。"""
+    sentences = [s.strip() for s in SPEECH_SENTENCE_END.split(text) if s.strip()]
+    chunks: list[str] = []
+    current = ""
+    for sentence in sentences:
+        pieces = [sentence] if len(sentence) <= max_length else [sentence[i : i + max_length] for i in range(0, len(sentence), max_length)]
+        for piece in pieces:
+            if current and len(current) + len(piece) > max_length:
+                chunks.append(current)
+                current = ""
+            current += piece
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def spoken_chunks(lesson: Lesson, media: str) -> list[str]:
+    """授業の中で先生が声に出す文を、画面が合成を頼む区切りで返す（重複なし・順番どおり）。"""
+    texts = [GREETING_TEXT, lesson.intro]
+    texts += [s.narration for s in lesson.slides] if media == "slides" else [lesson.explanation]
+    out: list[str] = []
+    for text in texts:
+        for chunk in split_for_speech(text):
+            if chunk not in out:
+                out.append(chunk)
+    return out

@@ -15,6 +15,8 @@ from .mcp_sources import CONNECTOR_ID_PATTERN, ITEM_ID_PATTERN, MAX_QUERY_CHARS,
 
 
 Purpose = Literal["lesson", "weakness", "practice"]  # lesson_rules.PURPOSES と同じ
+UnitPurpose = Literal["lesson", "unit_test"]  # 教材 DB の単元から作れる目的。unit_test = その単元のテスト（自己学習）
+ViewPurpose = Literal["lesson", "weakness", "practice", "unit_test"]  # 授業の表示・保存で扱う目的の全部
 Env = Literal["local", "demo"]  # 授業を作る環境。local = この PC のモデル（無料）/ demo = 本番前のデモ（Gemini・Omni・HeyGen。キーなしならモック）
 
 
@@ -52,7 +54,8 @@ class Lesson(BaseModel):
     explanation: str  # 映像を見たあとの解説（スライドの授業では、全体の要約。質問応答の文脈にも使う）
     key_points: list[str]
     quiz: list[QuizItem]
-    video_prompt_en: str  # 動画生成用の英語プロンプト（Omni は英語が完全対応・他言語は未評価）。スライドの授業では空
+    video_prompt_en: str  # 動画生成用の英語プロンプト（Omni は英語が完全対応・他言語は未評価）。スライドの授業では空。映像の前半（15 秒）
+    video_prompt_2_en: str = ""  # 映像の後半（15 秒）の英語プロンプト。前半のつづき。空なら、映像は 1 本だけ
     slides: list[Slide] = []  # スライドの授業（media = slides）だけ
 
 
@@ -60,6 +63,7 @@ class LessonRequest(BaseModel):
     """生徒が送れるのは、教材 DB にある単元の ID だけ（自由入力の文章は授業の入力に入らない）。"""
 
     unit_id: str = Field(pattern=UNIT_ID_PATTERN)
+    purpose: UnitPurpose = "lesson"
     env: Env = "demo"
 
 
@@ -168,7 +172,7 @@ class SavedLessonRequest(BaseModel):
     topic: str = Field(min_length=1, max_length=80)
     subject: str = Field(default="", max_length=40)
     grade: str = Field(default="", max_length=20)
-    purpose: Purpose = "lesson"
+    purpose: ViewPurpose = "lesson"
     media: Literal["video", "slides"] = "slides"
     references: list[str] = Field(default_factory=list, max_length=5)
     lesson: Lesson
@@ -191,8 +195,23 @@ class SavedLessonRequest(BaseModel):
         return self
 
 
+class SpeechRequest(BaseModel):
+    """先生の声にする文章。長い台本は、画面が 1 文ずつに分けて送る（費用と待ち時間を抑える）。"""
+
+    text: str = Field(min_length=1, max_length=400)
+
+    @field_validator("text")
+    @classmethod
+    def _clean_text(cls, value: str) -> str:
+        cleaned = clean_text(value)
+        if not cleaned:
+            raise ValueError("text is empty")
+        return cleaned
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=500)
+    mode: Literal["think", "direct"] = "direct"  # think: まず自分で考えてから教わる / direct: すぐ教えてもらう
 
     @field_validator("message")
     @classmethod
@@ -219,7 +238,7 @@ class LessonView(BaseModel):
     topic: str
     subject: str = ""
     grade: str = ""
-    purpose: Purpose = "lesson"
+    purpose: ViewPurpose = "lesson"
     media: Literal["video", "slides"] = "video"  # 映像で見せるか、資料（スライド）で進めるか
     references: list[str] = []  # 授業づくりに使った教材（単元名）。どの教材をもとにしたかを見せる
     # planning: 設計中 / planned: 台本ができた（動画は生成中でもよい）/ ready: 完了 / refused: 扱えない話題 / failed: エラー
@@ -228,6 +247,7 @@ class LessonView(BaseModel):
     lesson: Lesson | None = None
     sources: list[Source] = []
     video_url: str | None = None
+    video2_url: str | None = None  # 映像の後半。あれば、video_url のあとにつづけて再生する
     mock: bool = False
     demo_local_ai: bool = False
     message: str | None = None
@@ -252,3 +272,12 @@ class AvatarSession(BaseModel):
     session_id: str | None = None
     sandbox: bool = True
     max_session_seconds: int = 0
+
+
+class AdminGenerateRequest(BaseModel):
+    """管理画面から、単元の台本・映像・先生の映像・音声を、事前に作る。force なら、いまあるものを消して作り直す。"""
+
+    targets: list[Literal["lesson", "video", "teacher_video", "speech"]] = Field(min_length=1, max_length=4)
+    force: bool = False
+    # 台本を作るときの授業の長さ（分）。資料の授業のスライドの枚数が決まる（5 分に 1 枚、3〜12 枚）。指定なしなら、単元の既定（3〜5 枚）
+    minutes: int | None = Field(default=None, ge=5, le=60, multiple_of=5)

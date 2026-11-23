@@ -26,3 +26,8 @@ backend/mcp-connectors.json
 Thumbs.db
 .vscode/
 .idea/
+
+# この PC 専用（Norton などが TLS を検査している場合）。コンテナの実行時にも、そのルート証明書を信頼させる。
+docker/ca-bundle.pem
+
+backend/library/

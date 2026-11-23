@@ -10,12 +10,12 @@ from pathlib import Path as FilePath
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Request, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from .agents import openai_compat
 from .agents.teacher import ChatResponder
 from .config import Settings
-from .curriculum import IMAGE_NAME_PATTERN, IMAGES_DIR, SUBJECTS, CurriculumStore
+from .curriculum import IMAGE_NAME_PATTERN, IMAGES_DIR, SUBJECTS, UNIT_ID_PATTERN, CurriculumStore
 from .guard import clean_text, looks_unsafe
 from .lesson_rules import MAX_MINUTES, MIN_MINUTES, MINUTES_STEP
 from .lessons import LessonStore
@@ -25,8 +25,11 @@ from .saved import SavedLessonError
 from .saved import prepare as prepare_saved_lesson
 from .scenario import MAX_UPLOAD_BYTES, ScenarioError, parse_upload
 from .schemas import (
+    AdminGenerateRequest,
+    Lesson,
     AvatarSession,
     ChatRequest,
+    SpeechRequest,
     ChatResponse,
     CurriculumSubject,
     CurriculumUnit,
@@ -44,9 +47,11 @@ from .schemas import (
     Purpose,
     SavedLessonRequest,
 )
-from .security import enforce_access_code, enforce_rate_limit
+from .admin import TARGETS, UnitAdmin
+from .security import enforce_access_code, enforce_rate_limit, require_admin
 from .services import heygen
 from .services.clips import CLIP_KEY_PATTERN, FACE_TYPES, ClipStore
+from .services.speech import SpeechError, SpeechSynthesizer
 
 log = logging.getLogger("ai_teacher.routes")
 
@@ -66,6 +71,8 @@ class Services:
     mcp: McpHub
     local_responder: ChatResponder | None = None  # ローカル環境の会話。無効なら None
     clips: ClipStore | None = None
+    admin: UnitAdmin | None = None  # 管理画面（本物のモードで、保管庫があるときだけ）
+    speech: SpeechSynthesizer | None = None  # 先生の声（本物のモードだけ。None なら画面がブラウザの読み上げに戻る）
     demo_runtime: bool = False
     demo_local_ai: bool = False
     demo_model: str | None = None
@@ -203,7 +210,7 @@ async def create_lesson(body: LessonRequest, services: Deps) -> LessonView:
     unit = await asyncio.to_thread(services.curriculum.unit, body.unit_id)
     if unit is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "選んだ単元が見つかりません")
-    return services.store.view(services.store.create(unit, body.env))
+    return services.store.view(services.store.create(unit, body.env, body.purpose))
 
 
 @router.get("/mcp/connectors", dependencies=[Depends(enforce_rate_limit)])
@@ -319,6 +326,51 @@ async def get_lesson_video(lesson_id: LessonId, services: Deps) -> FileResponse:
     return FileResponse(record.video_path, media_type="video/mp4", headers={"Cache-Control": "private, max-age=3600"})
 
 
+@router.get("/lessons/{lesson_id}/video2", dependencies=[Depends(enforce_rate_limit)])
+async def get_lesson_video2(lesson_id: LessonId, services: Deps) -> FileResponse:
+    """映像の後半。前半（/video）のあとにつづけて再生する。"""
+    record = _record_or_404(services, lesson_id)
+    if record.video_path2 is None or not record.video_path2.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "映像はまだありません")
+    return FileResponse(record.video_path2, media_type="video/mp4", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.get("/library/videos", dependencies=[Depends(enforce_rate_limit)])
+async def library_videos(services: Deps) -> list[dict]:
+    """保管庫にある映像の一覧。お気に入りの授業の映像を、本物の映像に差し替えるときに選ぶ。"""
+    library = services.store.library
+    if library is None:
+        return []
+    out = []
+    for set_id in library.video_sets():
+        unit = services.curriculum.unit(set_id)
+        title = unit.title if unit is not None else library.video_title(set_id) or set_id
+        out.append({"id": set_id, "title": title, "has_video2": library.file("video2", set_id) is not None})
+    return sorted(out, key=lambda item: item["title"])
+
+
+@router.get("/library/videos/{set_id}/{part}", dependencies=[Depends(enforce_rate_limit)])
+async def library_video(set_id: Annotated[str, Path(pattern=UNIT_ID_PATTERN)], part: Annotated[int, Path(ge=1, le=2)], services: Deps) -> FileResponse:
+    library = services.store.library
+    path = library.file("video" if part == 1 else "video2", set_id) if library is not None and not set_id.startswith("orig-") else None
+    if path is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "映像が見つかりません")
+    return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.post("/speech", dependencies=Guarded)
+async def speech(body: SpeechRequest, services: Deps) -> FileResponse:
+    """先生の声（WAV）を返す。使えないとき（モック・無効）は 404 を返し、画面はブラウザの読み上げに戻る。"""
+    if services.speech is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "音声合成は設定されていません")
+    try:
+        path = await services.speech.synthesize(body.text)
+    except SpeechError as exc:
+        log.warning("speech failed: %s", exc)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "声を作れませんでした。") from exc
+    return FileResponse(path, media_type="audio/wav", headers={"Cache-Control": "private, max-age=3600"})
+
+
 @router.post("/lessons/{lesson_id}/chat", dependencies=Guarded)
 async def chat(lesson_id: LessonId, body: ChatRequest, services: Deps) -> ChatResponse:
     record = _record_or_404(services, lesson_id)
@@ -326,11 +378,32 @@ async def chat(lesson_id: LessonId, body: ChatRequest, services: Deps) -> ChatRe
         raise HTTPException(status.HTTP_409_CONFLICT, "授業の準備がまだ終わっていません")
     responder = services.local_responder if record.env == "local" and services.local_responder else services.responder
     try:
-        reply = await responder.reply(lesson_id=record.id, message=body.message, lesson=record.lesson)
+        reply = await responder.reply(lesson_id=record.id, message=body.message, lesson=record.lesson, mode=body.mode)
     except Exception:
         log.exception("chat failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "うまく答えられませんでした。もう一度話しかけてください。")
     return ChatResponse(reply=reply or "ごめんなさい、もう一度言ってもらえますか？")
+
+
+@router.get("/avatar/video", dependencies=[Depends(enforce_rate_limit)])
+async def avatar_video(services: Deps) -> FileResponse:
+    """デモで先生の場所に流す、事前に作った動画。運営者が設定した 1 ファイルだけを返す（利用者の入力はパスに使わない）。"""
+    path = services.settings.teacher_video_path
+    video = FilePath(path) if path else None
+    if video is None or not video.is_file() or video.suffix.lower() != ".mp4":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "先生の動画は設定されていません")
+    return FileResponse(video, media_type="video/mp4", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@router.get("/lessons/{lesson_id}/teacher-video", dependencies=[Depends(enforce_rate_limit)])
+async def lesson_teacher_video(lesson_id: LessonId, services: Deps) -> FileResponse:
+    """授業のはじめのあいさつの先生の動画。その単元用に作ったものがあればそれを、なければ設定した 1 本を返す。"""
+    record = _record_or_404(services, lesson_id)
+    library = services.store.library
+    unit_video = library.file("teacher_video", record.unit.id) if library is not None and record.unit is not None else None
+    if unit_video is not None:
+        return FileResponse(unit_video, media_type="video/mp4", headers={"Cache-Control": "no-cache"})
+    return await avatar_video(services)
 
 
 @router.get("/avatar/portrait", dependencies=[Depends(enforce_rate_limit)])
@@ -365,3 +438,70 @@ async def avatar_session(services: Deps, env: Env = "demo") -> AvatarSession:
     except heygen.HeyGenError as exc:
         log.warning("avatar session failed: %s", exc)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "アバターに接続できませんでした")
+
+
+# ---- 管理画面（運営者向け。本物のモード固定。認可は Depends(require_admin)） ----
+UnitIdPath = Annotated[str, Path(pattern=UNIT_ID_PATTERN)]
+admin_router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)])
+
+
+def _admin(request: Request) -> UnitAdmin:
+    admin = request.app.state.services.admin
+    if admin is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "管理機能は無効です")
+    return admin
+
+
+def _admin_unit(admin: UnitAdmin, unit_id: str):
+    unit = admin.curriculum.unit(unit_id)
+    if unit is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "単元が見つかりません")
+    return unit
+
+
+@admin_router.get("/units")
+async def admin_units(request: Request) -> list[dict]:
+    return _admin(request).overview()
+
+
+@admin_router.post("/units/{unit_id}/generate", status_code=status.HTTP_202_ACCEPTED)
+async def admin_generate(unit_id: UnitIdPath, body: AdminGenerateRequest, request: Request) -> dict:
+    admin = _admin(request)
+    unit = _admin_unit(admin, unit_id)
+    if not admin.start(unit, body.targets, body.force, body.minutes):
+        raise HTTPException(status.HTTP_409_CONFLICT, "この単元は、作成中です")
+    return {"started": True}
+
+
+@admin_router.delete("/units/{unit_id}/{kind}", status_code=status.HTTP_204_NO_CONTENT)
+async def admin_delete(unit_id: UnitIdPath, kind: Annotated[str, Path(pattern=r"^(lesson|video|teacher_video|speech)$")], request: Request) -> Response:
+    admin = _admin(request)
+    admin.delete(_admin_unit(admin, unit_id), kind)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@admin_router.get("/units/{unit_id}/lesson")
+async def admin_lesson(unit_id: UnitIdPath, request: Request) -> Lesson:
+    admin = _admin(request)
+    saved = admin.library.load_lesson(_admin_unit(admin, unit_id).id)
+    if saved is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "台本はまだありません")
+    return saved.lesson
+
+
+def _admin_file(request: Request, unit_id: str, kind: str) -> FileResponse:
+    admin = _admin(request)
+    path = admin.library.file(kind, _admin_unit(admin, unit_id).id)
+    if path is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "まだありません")
+    return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "no-store"})
+
+
+@admin_router.get("/units/{unit_id}/video")
+async def admin_video(unit_id: UnitIdPath, request: Request) -> FileResponse:
+    return _admin_file(request, unit_id, "video")
+
+
+@admin_router.get("/units/{unit_id}/teacher-video")
+async def admin_teacher_video(unit_id: UnitIdPath, request: Request) -> FileResponse:
+    return _admin_file(request, unit_id, "teacher_video")

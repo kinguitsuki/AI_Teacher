@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { AnswerMode } from '../types'
 
 /** マイクの状態。browser: ブラウザの音声認識（ボタンで 1 回ずつ聞く）/ heygen: アバター接続中（常に聞いていて、ボタンはミュート切り替え） */
 export interface MicState {
@@ -18,6 +19,9 @@ interface Props {
   unread: number // 会話履歴の未読件数
   historyOpen: boolean
   mic: MicState | null // null: 声の入力が使えないブラウザ
+  answerMode: AnswerMode // 先生の答え方（まず自分で考える / すぐ教えて）
+  onAnswerMode: (mode: AnswerMode) => void
+  onReveal: () => void // 問い返された後に「答えを教えて」
   onSend: (text: string) => void
   onDismissReply: () => void
   onOpenChat: () => void
@@ -32,8 +36,11 @@ function MicIcon() {
   )
 }
 
+/** 何を聞けばよいか迷ったときの、ひと言の例 */
+const SUGGESTIONS = ['もっと簡単に説明して', '具体的な例を教えて', 'なぜそうなるの？', 'ヒントだけ教えて']
+
 /** 先生との1:1の会話を送る場所。隣のボタンで履歴を振り返る。 */
-export function AskBar({ hidden = false, enabled, blockedReason, busy, reply, unread, historyOpen, mic, onSend, onDismissReply, onOpenChat }: Props) {
+export function AskBar({ hidden = false, enabled, blockedReason, busy, reply, unread, historyOpen, mic, answerMode, onAnswerMode, onReveal, onSend, onDismissReply, onOpenChat }: Props) {
   const [text, setText] = useState('')
   const listening = mic?.kind === 'browser' && mic.active
   const canSend = enabled && !blockedReason && !busy
@@ -47,12 +54,12 @@ export function AskBar({ hidden = false, enabled, blockedReason, busy, reply, un
   }
 
   const placeholder = !enabled
-    ? '授業が始まると先生と1:1で壁打ちできます'
+    ? '授業が始まると先生に質問できます'
     : blockedReason ?? (busy
       ? '先生が考えています…'
       : listening
         ? `聞いています… ${mic?.interim ?? ''}`
-        : '先生と1:1で考えや質問を話そう')
+        : 'わからないことを先生に聞いてみよう')
 
   const micLabel =
     mic?.kind === 'heygen'
@@ -69,6 +76,11 @@ export function AskBar({ hidden = false, enabled, blockedReason, busy, reply, un
         <div className={'askbar__reply' + (!busy && !reply ? ' askbar__reply--error' : '')} role="status">
           {(busy || reply) && <strong>先生</strong>}
           <p>{busy ? '考えています…' : reply ?? mic?.error}</p>
+          {!busy && reply && answerMode === 'think' && canSend && (
+            <button type="button" className="askbar__reveal" onClick={onReveal}>
+              答えを教えて
+            </button>
+          )}
           {!busy && (
             <button type="button" aria-label="閉じる" onClick={onDismissReply}>
               ×
@@ -76,6 +88,39 @@ export function AskBar({ hidden = false, enabled, blockedReason, busy, reply, un
           )}
         </div>
       )}
+      <div className="askbar__tools">
+      {enabled && (
+        <div className="askbar__mode" role="radiogroup" aria-label="先生の答え方">
+          {(
+            [
+              ['think', 'まず自分で考える', '先生が考えるヒントをくれて、そのあと正確に教えてくれます'],
+              ['direct', 'すぐ教えて', '先生がすぐに答えを教えてくれます'],
+            ] as const
+          ).map(([value, label, hint]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={answerMode === value}
+              title={hint}
+              className={answerMode === value ? 'is-on' : ''}
+              onClick={() => onAnswerMode(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {canSend && !text && !listening && (
+        <div className="askbar__chips" role="group" aria-label="質問の例">
+          {SUGGESTIONS.map((q) => (
+            <button key={q} type="button" onClick={() => onSend(q)}>
+              {q}
+            </button>
+          ))}
+        </div>
+      )}
+      </div>
       <div className="askbar__row">
         <form className="askbar__form" onSubmit={submit}>
           {mic && (
@@ -92,7 +137,7 @@ export function AskBar({ hidden = false, enabled, blockedReason, busy, reply, un
             </button>
           )}
           <input
-            aria-label="先生と1対1で壁打ち・会話する"
+            aria-label="先生に質問する"
             value={text}
             maxLength={500}
             disabled={!enabled || !!blockedReason}

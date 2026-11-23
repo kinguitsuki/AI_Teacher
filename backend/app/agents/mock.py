@@ -120,7 +120,7 @@ class MockLessonPlanner:
                 "これはモックの授業です。API キーを設定すると、Gemini が本物の授業を作ります。"
             ),
             key_points=["まず予想を立てる", "結果をよく観察する", "理由を言葉にして確かめる"],
-            quiz=_mock_quiz({"weakness": 4, "practice": 8}[purpose])
+            quiz=_mock_quiz({"weakness": 4, "practice": 8, "unit_test": 8}[purpose])
             if purpose != "lesson"
             else [
                 QuizItem(
@@ -146,5 +146,7 @@ class MockLessonPlanner:
 
 
 class MockChatResponder:
-    async def reply(self, *, lesson_id: str, message: str, lesson: Lesson) -> str:
+    async def reply(self, *, lesson_id: str, message: str, lesson: Lesson, mode: str = "direct") -> str:
+        if mode == "think":
+            return f"いい質問ですね。まず、今日の「{lesson.title}」で学んだことを思い出して、自分ならどう考えるか教えてください。（モック応答です）"
         return f"いい質問ですね。「{message}」は、今日の「{lesson.title}」と関係がありそうです。（モック応答です）"

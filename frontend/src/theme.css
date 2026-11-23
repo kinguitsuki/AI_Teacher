@@ -221,3 +221,146 @@ input::placeholder,textarea::placeholder { color: var(--muted); opacity: .85; }
 .saved-item__remove { background: transparent; border-color: transparent; color: var(--muted); font-size: .78rem; text-decoration: underline; }
 .favorite--on { color: #b7791f; border-color: #f3d58a; background: #fff8e6; }
 @media (prefers-color-scheme: dark) { .favorite--on { color: #f3c969; border-color: #6b5a22; background: #3a3016; } }
+
+/* --- UX 改良: 準備中の演出 / 質問チップ / 点数リング --- */
+.board__prep { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 10px; color: var(--muted); }
+.board__prep li { display: flex; align-items: center; gap: 10px; opacity: .25; animation: prep-step 3.6s infinite; }
+.board__prep li::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.board__prep li:nth-child(2) { animation-delay: 1.2s; }
+.board__prep li:nth-child(3) { animation-delay: 2.4s; }
+@keyframes prep-step { 0%, 100% { opacity: .25; } 15%, 40% { opacity: 1; } }
+.askbar__chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.askbar__chips button { padding: 6px 12px; min-height: 34px; border-radius: 999px; font-size: .8rem; font-weight: 600; background: var(--grad-soft); color: var(--text); }
+.score-ring { --pct: 0%; width: 150px; aspect-ratio: 1; margin: 0 auto 8px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(var(--accent) var(--pct), var(--border) 0); animation: ring-in .8s var(--ease); }
+.score-ring > p { margin: 0; width: 118px; aspect-ratio: 1; border-radius: 50%; background: var(--surface, var(--bg)); display: grid; place-content: center; text-align: center; font-size: .8rem; }
+.score-ring strong { font-size: 2rem; }
+@keyframes ring-in { from { transform: scale(.85); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .board__prep li, .score-ring { animation: none; opacity: 1; } }
+/* 先生の答え方（まず自分で考える / すぐ教えて） */
+.askbar__mode { display: inline-flex; gap: 4px; padding: 3px; margin-bottom: 8px; border-radius: 999px; background: var(--grad-soft); border: 1px solid var(--border); }
+.askbar__mode button { padding: 4px 12px; min-height: 30px; border: 0; border-radius: 999px; background: transparent; font-size: .78rem; box-shadow: none; }
+.askbar__mode button.is-on { background: var(--grad); color: #fff; }
+.askbar__reveal { padding: 4px 12px; min-height: 30px; border-radius: 999px; font-size: .78rem; white-space: nowrap; }
+/* 単元テスト */
+.picker__buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.picker__test small { font-weight: 500; opacity: .8; }
+/* ホームの学習の記録 */
+.stats { margin: 0 0 20px; padding: 16px 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--grad-soft); }
+.stats h2 { margin: 0 0 10px; font-size: 1rem; }
+.stats dl { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 0; }
+.stats dt { color: var(--muted); font-size: .75rem; }
+.stats dd { margin: 2px 0 0; }
+.stats strong { font-size: 1.5rem; }
+.stats small { color: var(--muted); }
+
+/* 先生の写真: 縦長でも切り取らず、枠の中に全体を収める（左右は、同じ写真をぼかして背景にする） */
+/* 位置指定（absolute）は使わず、同じマス目に重ねる（スライドの授業・狭い画面では、枠の位置が別の規則で決まるため） */
+.teacher--portrait { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; }
+.teacher--portrait > img, .teacher--portrait > video { grid-area: 1 / 1; width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.teacher--portrait .teacher__portrait { object-fit: contain; object-position: center; position: relative; }
+.teacher--portrait .teacher__portrait-bg { object-fit: cover; object-position: center; filter: blur(26px) brightness(.55) saturate(1.1); transform: scale(1.2); }
+
+/* 授業の画面の「その他の操作」: 授業の画面（常に暗い）に合わせて、メニューも暗くする（ライト・ダークどちらでも） */
+.stage .stage__menu-panel { background: #1b2542; border: 1px solid #ffffff26; box-shadow: 0 14px 34px #0008; }
+.stage .stage__menu-panel button:not(.primary) { background: transparent; border: 0; border-radius: 10px; color: #e7edff; padding: 10px 12px; font-weight: 600; backdrop-filter: none; }
+.stage .stage__menu-panel button:not(.primary):hover,
+.stage .stage__menu-panel button:not(.primary):focus-visible { background: #ffffff1c; color: #fff; }
+.stage .stage__menu summary:hover { background: #ffffff14; }
+
+/* 動画の授業（理科・社会）: 授業の映像が出る前は、先生だけが映る。写真もあいさつの動画も、大きく見せる */
+.stage--video .teacher--portrait { width: min(46vw, 56vh); aspect-ratio: 3 / 4; height: auto; max-height: 100%; }
+.stage--video .stage__clip { width: min(70vw, 100vh); max-width: 100%; aspect-ratio: 16 / 9; height: auto; max-height: 100%; border-radius: 16px; }
+
+/* ---- 管理画面（運営者向け）。色は既存のトークンを使うので、ライト・ダークの両方に合う ---- */
+.settings-dialog__admin { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+.settings-dialog__admin p { margin: 0; }
+.admin { position: fixed; inset: 0; z-index: 50; overflow-y: auto; background: var(--bg); color: var(--text); padding: 24px clamp(16px, 4vw, 48px) 48px; }
+.admin__header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.admin__header h1 { margin: 0 0 4px; font-size: 1.5rem; }
+.admin__header p { margin: 0; max-width: 60ch; }
+.admin__token { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 18px 0 8px; }
+.admin__token input { flex: 1 1 260px; min-width: 0; }
+.admin__error { margin: 8px 0; padding: 10px 14px; border-radius: 10px; border: 1px solid #e08a8a; background: #fdecec; color: #8a1f1f; }
+.admin__list { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
+.admin__unit { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; display: grid; gap: 10px; align-content: start; }
+.admin__unit-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.admin__unit-head > div { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.admin__tag { font-size: .72rem; color: var(--muted); padding: 2px 8px; border-radius: 999px; background: var(--tile-bg); }
+.admin__status { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0; }
+.admin__status div { padding: 6px 8px; border-radius: 8px; background: var(--tile-bg); }
+.admin__status dt { font-size: .68rem; color: var(--muted); }
+.admin__status dd { margin: 0; font-size: .82rem; font-weight: 700; color: var(--muted); }
+.admin__status dd.is-on { color: #1f8a4c; }
+.admin__message { margin: 0; font-size: .8rem; }
+.admin__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.admin__actions fieldset { display: flex; flex-wrap: wrap; gap: 4px 12px; border: 0; margin: 0; padding: 0; }
+.admin__actions legend { font-size: .72rem; color: var(--muted); padding: 0; }
+.admin__actions label { display: inline-flex; gap: 4px; align-items: center; font-size: .85rem; }
+.admin__cost { color: #b7791f; font-weight: 700; }
+.admin__cost-note { margin: 0; font-size: .78rem; color: #b7791f; }
+.admin__tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+.admin__delete summary { cursor: pointer; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: .85rem; list-style: none; }
+.admin__delete > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.admin__dialog { position: fixed; inset: 5vh 5vw; z-index: 60; width: auto; max-width: 900px; margin: auto; max-height: 90vh; overflow: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px; box-shadow: 0 24px 60px #0004; }
+.admin__dialog-body h3 { margin: 16px 0 4px; font-size: .95rem; }
+.admin__dialog-body p, .admin__dialog-body ul, .admin__dialog-body ol { margin: 4px 0; }
+.admin__video { width: 100%; max-height: 70vh; border-radius: 12px; background: #000; }
+@media (max-width: 600px) { .admin__status { grid-template-columns: repeat(2, 1fr); } }
+@media (prefers-color-scheme: dark) {
+  .admin__error { background: #3a1a1a; color: #f3b4b4; border-color: #7a3a3a; }
+  .admin__status dd.is-on { color: #5fd08a; }
+  .admin__cost, .admin__cost-note { color: #f3c969; }
+}
+
+/* ---- 動画の単元: 先生の写真・動画の大きさ、字幕、質問ボタンの行（はみ出し・切れの修正） ---- */
+.stage--video .stage__teacher { overflow: hidden; justify-content: center; }
+/* 写真は、縦長の写真の形（9:16）の枠にぴったり合わせる。ぼかしの余白と白い縁は作らない */
+.stage--video .teacher--portrait { width: auto; height: min(44vh, 420px); aspect-ratio: 9 / 16; max-width: 100%; max-height: 100%; border-radius: 16px; flex: none; }
+.stage--video .teacher__portrait-bg { display: none; }
+.stage--video .teacher--portrait .teacher__portrait { object-fit: cover; object-position: center top; }
+.stage--video .stage__clip { width: auto; height: min(40vh, 380px); aspect-ratio: 16 / 9; max-width: 100%; flex: none; }
+/* 字幕は、枠の中で最後まで読める（長いときは、枠の中でスクロール） */
+.stage__teacher .stage__caption { box-sizing: border-box; max-width: min(100%, 65ch); max-height: 22vh; overflow-y: auto; overflow-wrap: anywhere; flex: none; }
+/* 質問ボタンの行は、画面の幅からはみ出さず、入りきらないときは折り返す */
+.askbar__tools { box-sizing: border-box; max-width: min(100%, 1200px); }
+.askbar__tools .askbar__chips { flex-wrap: wrap; overflow: visible; }
+
+/* hidden 属性が、.stage__avatar などの display 指定に負けないようにする（先生の動画が 2 つ見えてしまう不具合の修正） */
+.stage video[hidden], .stage img[hidden] { display: none !important; }
+
+/* ---- 動画の単元: 先生の領域を、画面の残りの高さに必ず収める（上下の線にかからない）----
+   これまでは中身の高さのまま広がり、上の見出しの線と、下の帯の線にはみ出していた */
+.stage--video .stage__screen { align-items: stretch; justify-content: center; overflow: hidden; }
+.stage--video .stage__teacher { align-self: stretch; height: 100%; max-height: 100%; min-height: 0; overflow: hidden; gap: 12px; justify-content: center; }
+.stage--video .stage__teacher .stage__clip { flex: 1 1 0; min-height: 0; width: auto; height: auto; max-height: 380px; max-width: 100%; aspect-ratio: 16 / 9; align-self: center; }
+.stage--video .stage__teacher .teacher--portrait { flex: 1 1 0; min-height: 0; width: auto; height: auto; max-height: 420px; aspect-ratio: 9 / 16; align-self: center; }
+.stage--video .stage__teacher .stage__caption { flex: 0 1 auto; min-height: 0; max-height: 34%; overflow-y: auto; }
+
+/* ---- 仕上げ: 字幕のスクロールバー、授業の映像の左右の余白 ---- */
+.stage__caption { scrollbar-width: thin; scrollbar-color: #ffffff40 transparent; }
+.stage__caption::-webkit-scrollbar { width: 8px; }
+.stage__caption::-webkit-scrollbar-thumb { background: #ffffff40; border-radius: 8px; }
+.stage__caption::-webkit-scrollbar-track { background: transparent; }
+/* 映像の枠を、映像の形（16:9）に合わせる。左右に黒い帯が広く出ない */
+.stage--video .stage__lesson { inset: 20px auto 20px 50%; width: auto; height: calc(100% - 40px); max-width: calc(100% - 48px); aspect-ratio: 16 / 9; transform: translateX(-50%); }
+
+/* 資料の授業: 先生の映像は、右の枠いっぱいに（横長のまま、顔が大きく見える） */
+.stage--slides .stage__teacher .stage__clip { flex: none; width: 100%; height: auto; max-height: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 16px; }
+.stage--slides .stage__teacher { height: 100%; min-height: 0; max-height: 100%; overflow: hidden; }
+.stage--slides .stage__teacher .stage__clip { flex: 0 1 auto; min-height: 110px; }
+.stage--slides .stage__teacher .stage__caption { flex: 0 1 auto; min-height: 0; max-height: 45%; overflow-y: auto; }
+
+/* スライド: 画面の高さが低いときは、文字を小さくして収める。それでも入らないときだけ、細いスクロールバー */
+.board h2 { font-size: clamp(1.15rem, min(2.3vw, 4vh), 2rem); }
+.board ul { font-size: clamp(.95rem, min(1.6vw, 2.5vh), 1.35rem); line-height: 1.7; }
+.board__body { scrollbar-width: thin; scrollbar-color: #7e83ee66 transparent; }
+.board__body::-webkit-scrollbar { width: 8px; }
+.board__body::-webkit-scrollbar-thumb { background: #7e83ee66; border-radius: 8px; }
+@media (max-height: 760px) { .board { padding: 18px 24px; gap: 10px; } }
+/* 字幕の枠は縮めない（縮むのは映像だけ）。入りきらない長い字幕のときだけ、枠の中でスクロール */
+.stage--slides .stage__teacher .stage__caption, .stage--video .stage__teacher .stage__caption { flex-shrink: 0; }
+
+/* 映像の単元: 字幕は全文を出す（枠の下が切れない）。足りない高さは、先生の映像が縮んで譲る */
+.stage--video .stage__teacher .stage__caption { max-height: 62%; }
+.stage--video .stage__teacher .stage__clip, .stage--video .stage__teacher .teacher--portrait { min-height: 96px; }
