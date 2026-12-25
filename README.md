@@ -4,7 +4,7 @@
 
 テーマを入れると、**HeyGen のリアルタイム会話アバター**が先生として授業をし、
 **Google の Gemini / ADK** が授業を設計・事実確認し、**Gemini Omni** が実験や歴史の場面を映像にして見せる Web アプリ。
-Google AI Challenge（締切 2026-11-30 23:59）への応募作品。
+Google AI Challenge への応募作品。
 
 ## 体験の流れ
 
