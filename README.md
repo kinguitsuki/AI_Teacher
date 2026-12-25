@@ -1,5 +1,7 @@
 # AI 先生
 
+> English overview: [README.en.md](README.en.md) ・ 図: [アーキテクチャ](docs/architecture.md) ・ 研究的な根拠: [学習科学](docs/learning-science.md)
+
 本番環境の準備は [デプロイ前の手順書](docs/production-preparation.md) を参照してください。
 
 テーマを入れると、**HeyGen のリアルタイム会話アバター**が先生として授業をし、
@@ -173,7 +175,7 @@ AI に答えだけ聞いて、自分で考えない子が増えている。か�
 | 項目 | 内容 |
 |---|---|
 | 保存先 | SQLite（`CURRICULUM_DB_PATH`、既定 `.cache/curriculum.sqlite3`）。`units`（単元）と `chunks`（教材の断片＋埋め込み）の 2 表 |
-| 初期データ | 同梱の [backend/app/assets/curriculum.json](backend/app/assets/curriculum.json)（6 教科・49 単元のサンプル。国語 8・数学 9・理科 9・社会 8・英語 8・大学体験 7。各教科に高校生向けの難しめの単元がある）。**DB が空のときだけ**全部を投入し、すでに DB があるときは、同梱の教材のうち**足りない単元だけ**を起動時に足す（既にある単元は触らない。`CURRICULUM_SEED_FILE` を指定したときは足さない）。`CURRICULUM_SEED_FILE` で自前の JSON も指定できる（形は同ファイルと同じ。投入前に検証する） |
+| 初期データ | 同梱の [backend/app/assets/curriculum.json](backend/app/assets/curriculum.json)（6 教科・51 単元・161 断片のサンプル。国語 8・数学 9・理科 9・社会 10・英語 8・大学体験 7。各教科に高校生向けの難しめの単元がある）。**DB が空のときだけ**全部を投入し、すでに DB があるときは、同梱の教材のうち**足りない単元だけ**を起動時に足す（既にある単元は触らない。`CURRICULUM_SEED_FILE` を指定したときは足さない）。`CURRICULUM_SEED_FILE` で自前の JSON も指定できる（形は同ファイルと同じ。投入前に検証する） |
 | 検索 | 選んだ単元の題名と要約をクエリにし、**同じ教科**の断片から上位 4 件（選んだ単元の断片を少し優先） |
 | 本物のモード | Gemini の埋め込み（`EMBEDDING_MODEL`、既定 `gemini-embedding-001`）。断片の埋め込みは初回に作って DB へ保存する。失敗しても文字の重なり検索に切り替わり、授業づくりは止まらない |
 | モック | 文字の重なり（2 文字の並び）で検索。キーなしでも「教材を検索 → 授業に反映」の流れが動く |
@@ -188,6 +190,16 @@ Cloud SQL や Firestore、ベクトル DB へ移すときは、同じメソッ�
 HeyGen は **FULL mode の「制限モード」**（context を指定しない）で使う。内蔵 LLM は勝手に応答せず、
 生徒の声の文字起こし（`user.transcription`）だけが届く。それを ADK エージェントへ渡し、答えを `repeat()` で話させる。
 頭脳は Google 側に置き、アバターは「顔と声」に徹する。
+
+## 図で見る
+
+システム全体・授業の状態機械・授業ができるまでのシーケンス・検索の仕組みを図にしました → [アーキテクチャ図](docs/architecture.md)
+
+| 教材 DB の分布 | 検索の自己評価 |
+|---|---|
+| ![](docs/img/curriculum_coverage.png) | ![](docs/img/retrieval_selfcheck.png) |
+
+設計の根拠にした学習科学の研究(Bastani 2025・Roediger 2006・Cepeda 2006 ほか)→ [学習科学の根拠](docs/learning-science.md)
 
 ## 構成
 
