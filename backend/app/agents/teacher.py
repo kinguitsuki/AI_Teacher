@@ -47,6 +47,9 @@ class LessonPlanner(Protocol):
 class ChatResponder(Protocol):
     async def reply(self, *, lesson_id: str, message: str, lesson: Lesson, mode: str = "direct") -> str: ...
 
+    async def forget(self, lesson_id: str) -> None:
+        """授業を捨てるときに、その会話の履歴も消す。"""
+
 
 def build_lesson_pipeline(model: ModelLike) -> Workflow:
     researcher = Agent(
@@ -111,8 +114,8 @@ class AdkLessonPlanner:
 
 
 class AdkChatResponder:
-    def __init__(self, model: ModelLike, timeout: float = 60) -> None:
-        self._runtime = AgentRuntime(build_chat_agent(model), app_name="ai_teacher_chat")
+    def __init__(self, model: ModelLike, timeout: float = 60, max_turns: int = 10) -> None:
+        self._runtime = AgentRuntime(build_chat_agent(model), app_name="ai_teacher_chat", max_turns=max_turns)
         self._timeout = timeout
 
     async def reply(self, *, lesson_id: str, message: str, lesson: Lesson, mode: str = "direct") -> str:
@@ -123,3 +126,6 @@ class AdkChatResponder:
             timeout=self._timeout,
         )
         return result.text.strip()
+
+    async def forget(self, lesson_id: str) -> None:
+        await self._runtime.forget(lesson_id)

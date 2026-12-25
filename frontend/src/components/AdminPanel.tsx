@@ -35,25 +35,29 @@ const errorText = (e: unknown) => (e instanceof AdminError ? e.message : '管理
 export function AdminPanel({ onClose }: { onClose: () => void }) {
   const [token, setToken] = useState(loadToken)
   const [units, setUnits] = useState<AdminUnit[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // 操作の失敗と、一覧の更新の失敗は分ける。操作のあとの更新が成功しても、操作のエラーを消さないため
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
   const [selected, setSelected] = useState<Record<string, AdminTarget[]>>({})
   const [lesson, setLesson] = useState<{ title: string; data: Lesson } | null>(null)
   const [preview, setPreview] = useState<{ title: string; src: string } | null>(null)
   const alive = useRef(true)
+  const refreshSeq = useRef(0) // 更新が重なったとき、最後に始めたものだけを反映する
   const tokenRef = useRef(token)
   tokenRef.current = token
 
   const refresh = useCallback(async () => {
     if (!tokenRef.current) return
+    const seq = ++refreshSeq.current
+    const stale = () => !alive.current || seq !== refreshSeq.current
     try {
       const list = await adminApi.units(tokenRef.current)
-      if (!alive.current) return
+      if (stale()) return
       setUnits(list)
-      setError(null)
+      setRefreshError(null)
     } catch (e) {
-      if (!alive.current) return
-      setUnits(null)
-      setError(errorText(e))
+      if (stale()) return
+      setRefreshError(errorText(e)) // 前に取れた一覧は残す（一時的な失敗で、画面を空にしない）
     }
   }, [])
 
@@ -87,11 +91,11 @@ export function AdminPanel({ onClose }: { onClose: () => void }) {
   }
 
   const run = async (action: () => Promise<void>) => {
+    setActionError(null)
     try {
       await action()
-      setError(null)
     } catch (e) {
-      setError(errorText(e))
+      setActionError(errorText(e))
     }
     await refresh()
   }
@@ -117,19 +121,21 @@ export function AdminPanel({ onClose }: { onClose: () => void }) {
   }
 
   const showLesson = async (unit: AdminUnit) => {
+    setActionError(null)
     try {
       setLesson({ title: unit.title, data: await adminApi.lesson(token, unit.id) })
     } catch (e) {
-      setError(errorText(e))
+      setActionError(errorText(e))
     }
   }
 
   const showVideo = async (unit: AdminUnit, kind: 'video' | 'teacher-video') => {
+    setActionError(null)
     try {
       const blob = await adminApi.video(token, unit.id, kind)
       setPreview({ title: `${unit.title}（${kind === 'video' ? '映像' : '先生の映像'}）`, src: URL.createObjectURL(blob) })
     } catch (e) {
-      setError(errorText(e))
+      setActionError(errorText(e))
     }
   }
 
@@ -156,8 +162,14 @@ export function AdminPanel({ onClose }: { onClose: () => void }) {
         <button type="button" onClick={() => void refresh()} disabled={!token}>更新</button>
       </form>
 
-      {error && <p className="admin__error" role="alert">{error}</p>}
-      {!units && !error && <p className="muted">トークンを入れて「接続」を押すと、単元の一覧が出ます。</p>}
+      {actionError && <p className="admin__error" role="alert">{actionError}</p>}
+      {refreshError && (
+        <p className="admin__error" role="alert">
+          {refreshError}
+          {units && '（一覧は、前に取得したものを表示しています）'}
+        </p>
+      )}
+      {!units && !refreshError && <p className="muted">トークンを入れて「接続」を押すと、単元の一覧が出ます。</p>}
 
       {units && (
         <ul className="admin__list">

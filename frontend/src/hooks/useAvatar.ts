@@ -15,9 +15,11 @@ export type AvatarMode = 'off' | 'connecting' | 'heygen' | 'browser'
  * アバターが使えない間（モック・接続失敗・セッション終了後）は、ブラウザの音声合成で代替する。
  */
 export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 'demo', runtimeMode: 'demo' | 'production' = 'demo') {
-  const videoRef = useRef<HTMLVideoElement>(null)
+  const videoEl = useRef<HTMLVideoElement | null>(null)
+  const readySession = useRef<LiveAvatarSession | null>(null) // 映像が届いているセッション
   const sessionRef = useRef<LiveAvatarSession | null>(null)
   const connectingRef = useRef<Promise<void> | null>(null)
+  const attempt = useRef<AbortController | null>(null) // いまの接続。切断・再接続で中断し、古い接続のイベントを捨てる
   const endWaiters = useRef(new Set<() => void>())
   const epoch = useRef(0) // interrupt() で進め、古い発話を捨てる
   const queue = useRef<Promise<void>>(Promise.resolve())
@@ -33,6 +35,12 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
     utteranceHandler.current = onUserUtterance
   }, [onUserUtterance])
 
+  // <video> は授業の画面と一緒に付け外しされる。映像が先に届いていても、付いたときに映す
+  const videoRef = useCallback((element: HTMLVideoElement | null) => {
+    videoEl.current = element
+    if (element) readySession.current?.attach(element)
+  }, [])
+
   const releaseWaiters = useCallback(() => {
     for (const done of [...endWaiters.current]) done()
   }, [])
@@ -40,6 +48,9 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
   const fallToBrowser = useCallback(
     (message: string) => {
       sessionRef.current = null
+      readySession.current = null
+      attempt.current?.abort() // 遅れて届く、この接続のイベントは無視する
+      attempt.current = null
       setMode('browser')
       setSpeaking(false)
       setNotice(message || null) // 空文字なら、お知らせを出さない
@@ -57,11 +68,16 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
     if (sessionRef.current) return Promise.resolve()
     if (connectingRef.current) return connectingRef.current
 
+    const current = new AbortController()
+    attempt.current = current
+    const { signal } = current
+
     const run = async () => {
       setMode('connecting')
       setNotice(null)
       try {
-        const info = await api.avatarSession()
+        const info = await api.avatarSession(signal)
+        if (signal.aborted) return
         if (info.mock || !info.session_token) {
           fallToBrowser('') // HeyGen を使っていない（キー未設定）。エラーではないので、お知らせは出さず、ブラウザの音声で話す
           return
@@ -69,35 +85,53 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
 
         // SDK（livekit を含む）は大きいため、アバターに接続するときだけ読み込む
         const { AgentEventsEnum, LiveAvatarSession, SessionEvent } = await import('@heygen/liveavatar-web-sdk')
+        if (signal.aborted) return
         const session = new LiveAvatarSession(info.session_token, { voiceChat: {}, autoKeepAlive: true })
         session.on(SessionEvent.SESSION_STREAM_READY, () => {
-          if (videoRef.current) session.attach(videoRef.current)
+          if (signal.aborted) return
+          readySession.current = session
+          if (videoEl.current) session.attach(videoEl.current)
         })
-        session.on(AgentEventsEnum.AVATAR_SPEAK_STARTED, () => setSpeaking(true))
+        session.on(AgentEventsEnum.AVATAR_SPEAK_STARTED, () => {
+          if (!signal.aborted) setSpeaking(true)
+        })
         session.on(AgentEventsEnum.AVATAR_SPEAK_ENDED, () => {
+          if (signal.aborted) return
           setSpeaking(false)
           releaseWaiters()
         })
-        session.on(AgentEventsEnum.USER_TRANSCRIPTION, (event) => utteranceHandler.current(event.text))
-        session.on(SessionEvent.SESSION_DISCONNECTED, () =>
-          fallToBrowser('アバターとの接続が終わりました。ここからはブラウザの音声で続けます。'),
-        )
+        session.on(AgentEventsEnum.USER_TRANSCRIPTION, (event) => {
+          if (!signal.aborted) utteranceHandler.current(event.text)
+        })
+        session.on(SessionEvent.SESSION_DISCONNECTED, () => {
+          // 自分で切ったとき（中断済み）と、開始の失敗（下の catch が扱う）は、お知らせの対象にしない
+          if (!signal.aborted && sessionRef.current === session) {
+            fallToBrowser('アバターとの接続が終わりました。ここからはブラウザの音声で続けます。')
+          }
+        })
 
         await session.start()
+        if (signal.aborted) {
+          await session.stop().catch(() => undefined) // 接続の途中で切断された。stop() は接続が済むまで効かないので、ここで切る
+          return
+        }
         sessionRef.current = session
         setSandbox(info.sandbox)
         setMuted(false)
         setMode('heygen')
         if (info.sandbox) setNotice('お試しモードです。約 1 分でアバターとの接続が終わります。')
       } catch {
-        fallToBrowser('アバターに接続できませんでした。ブラウザの音声で続けます。')
+        if (!signal.aborted) fallToBrowser('アバターに接続できませんでした。ブラウザの音声で続けます。')
       }
     }
 
-    connectingRef.current = run().finally(() => {
-      connectingRef.current = null
+    // 切断されたら、接続の完了を待たずに終わる（待っている say() を止めたままにしない）
+    const cancelled = new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()))
+    const connecting = Promise.race([run(), cancelled]).finally(() => {
+      if (connectingRef.current === connecting) connectingRef.current = null
     })
-    return connectingRef.current
+    connectingRef.current = connecting
+    return connecting
   }, [env, runtimeMode, fallToBrowser, releaseWaiters])
 
   // アバターが「話し終えた」イベントを待つ。万一イベントが来なくても止まらないよう、上限時間を設ける
@@ -110,8 +144,12 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
       }
       const timer = window.setTimeout(done, 15_000 + text.length * 400)
       endWaiters.current.add(done)
+      try {
+        session.repeat(text)
+      } catch {
+        done() // 接続が切れた直後は例外になる。授業の進行は止めない
+      }
     })
-    session.repeat(text)
     return finished
   }, [])
 
@@ -145,16 +183,24 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
 
   const interrupt = useCallback(() => {
     epoch.current += 1
-    sessionRef.current?.interrupt()
+    try {
+      sessionRef.current?.interrupt()
+    } catch {
+      // 接続が切れた直後は例外になる。止める相手がいないだけなので、無視する
+    }
     cancelSpeech()
     setSpeaking(false)
     releaseWaiters()
   }, [releaseWaiters])
 
   const disconnect = useCallback(async () => {
+    attempt.current?.abort() // このあとの、この接続のイベントは無視する
+    attempt.current = null
+    connectingRef.current = null
     interrupt()
     const session = sessionRef.current
     sessionRef.current = null
+    readySession.current = null
     setMode('off')
     setNotice(null)
     try {
@@ -165,11 +211,12 @@ export function useAvatar(onUserUtterance: (text: string) => void, env: EnvId = 
   }, [interrupt])
 
   const toggleMute = useCallback(async () => {
-    const chat = sessionRef.current?.voiceChat
+    const session = sessionRef.current
+    const chat = session?.voiceChat
     if (!chat) return
     if (chat.isMuted) await chat.unmute()
     else await chat.mute()
-    setMuted(chat.isMuted)
+    if (sessionRef.current === session) setMuted(chat.isMuted)
   }, [])
 
   useEffect(() => () => void disconnect(), [disconnect])

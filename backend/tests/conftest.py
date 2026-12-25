@@ -27,6 +27,7 @@ def make_settings(**overrides) -> Settings:
         heygen_api_key=None,
         demo_llm_enabled=False,
         demo_access_code=None,
+        allow_open_access=True,  # 本物のモードのテストを、アクセスコードなしで動かす（起動の検査は test_hardening.py）
         allowed_hosts="testserver,localhost",
         allowed_origins="http://localhost:5173",
         rate_limit_per_minute=1000,

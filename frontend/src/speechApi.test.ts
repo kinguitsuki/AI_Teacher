@@ -13,9 +13,25 @@ vi.mock('./api', () => {
 })
 
 import { ApiError } from './api'
-import { cancelSpeech, speakTeacher } from './speech'
+import { cancelSpeech, prefetchSpeech, speakTeacher } from './speech'
 
 describe('先生の声（API）', () => {
+  // 404 のあとは API を呼ばなくなるので、404 のテストより先に置く
+  it('話を止めると、先に取っている声の通信も中断する', async () => {
+    const signals: AbortSignal[] = []
+    speech.mockImplementation((_text: string, signal: AbortSignal) => {
+      signals.push(signal)
+      return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    })
+    prefetchSpeech('一つ目。')
+    prefetchSpeech('二つ目。')
+    const done = speakTeacher('一つ目。') // 先に取っている途中のものを使う
+    cancelSpeech()
+    await done
+    expect(speech).toHaveBeenCalledTimes(2)
+    expect(signals.map((s) => s.aborted)).toEqual([true, true])
+  })
+
   beforeEach(() => {
     speech.mockReset()
     cancelSpeech()

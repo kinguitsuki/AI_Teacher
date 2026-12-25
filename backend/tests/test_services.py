@@ -36,7 +36,7 @@ class FakeInteractions:
 
 
 def omni_with(fake: FakeInteractions, timeout: float = 5) -> OmniVideoGenerator:
-    generator = OmniVideoGenerator(api_key="dummy", model="gemini-omni-1.1-flash", resolution="720p", timeout=timeout)
+    generator = OmniVideoGenerator(api_key="dummy", model="gemini-omni-1.2-flash", resolution="720p", timeout=timeout)
     generator._client = SimpleNamespace(aio=SimpleNamespace(interactions=fake))
     return generator
 
@@ -48,7 +48,7 @@ def test_omni_decodes_base64_video_and_sends_expected_request():
 
     assert data == VIDEO_BYTES
     call = fake.calls[0]
-    assert call["model"] == "gemini-omni-1.1-flash"
+    assert call["model"] == "gemini-omni-1.2-flash"
     assert call["input"] == "A marble rolls on a track."
     assert call["response_format"] == {"type": "video", "aspect_ratio": "16:9", "resolution": "720p"}
 

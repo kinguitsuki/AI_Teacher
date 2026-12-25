@@ -15,6 +15,8 @@ from typing import Protocol
 from google import genai
 from google.genai import types
 
+from ..budget import DailyBudget
+
 log = logging.getLogger("ai_teacher.speech")
 
 
@@ -22,12 +24,16 @@ class SpeechError(Exception):
     pass
 
 
+class SpeechLimitError(SpeechError):
+    """1 日の上限に達した。待っても（その日は）直らない。"""
+
+
 class SpeechSynthesizer(Protocol):
     async def synthesize(self, text: str) -> Path: ...
 
 
 class GeminiSpeech:
-    def __init__(self, api_key: str, model: str, voice: str, cache_dir: str | Path, timeout: float = 60, concurrency: int = 3) -> None:
+    def __init__(self, api_key: str, model: str, voice: str, cache_dir: str | Path, timeout: float = 60, concurrency: int = 3, budget: DailyBudget | None = None) -> None:
         self._client = genai.Client(api_key=api_key)
         self._model = model
         self._voice = voice
@@ -35,6 +41,8 @@ class GeminiSpeech:
         self._dir = Path(cache_dir)
         self._dir.mkdir(parents=True, exist_ok=True)
         self._slots = asyncio.Semaphore(concurrency)
+        self._budget = budget
+        self._in_flight: dict[Path, asyncio.Task[Path]] = {}  # 合成中の文章。同じ文章の依頼は、これを一緒に待つ
 
     def _path_for(self, text: str) -> Path:
         # ファイル名は内容のハッシュのみ。利用者の入力をパスに使わない（パストラバーサル対策）
@@ -47,13 +55,23 @@ class GeminiSpeech:
     def forget(self, text: str) -> None:
         self._path_for(text).unlink(missing_ok=True)
 
-    async def synthesize(self, text: str) -> Path:
+    async def synthesize(self, text: str, *, refresh: bool = False) -> Path:
+        """refresh=True なら、保管済みでも作り直す。いまある音声は、新しいものができるまで残す。"""
         path = self._path_for(text)
-        if path.is_file():
-            return path
-        async with self._slots:
-            if path.is_file():  # 待っている間に、同じ文章が作られていた
+        task = self._in_flight.get(path)
+        if task is None:
+            if path.is_file() and not refresh:
                 return path
+            task = asyncio.create_task(self._create(path, text))
+            self._in_flight[path] = task
+            task.add_done_callback(lambda _: self._in_flight.pop(path, None))
+        # shield: 待っている 1 人が接続を切っても、ほかの人のための合成は止めない
+        return await asyncio.shield(task)
+
+    async def _create(self, path: Path, text: str) -> Path:
+        async with self._slots:
+            if self._budget is not None and not self._budget.take():
+                raise SpeechLimitError("本日の音声合成の上限に達しました。")
             try:
                 response = await asyncio.wait_for(
                     self._client.aio.models.generate_content(

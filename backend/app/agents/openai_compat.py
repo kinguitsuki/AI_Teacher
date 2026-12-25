@@ -13,14 +13,23 @@ Gemini との違い:
 import hashlib
 import json
 import logging
+import os
 import re
+import uuid
 from collections import OrderedDict
 from collections.abc import Sequence
 from pathlib import Path
 
 import httpx
 
-from ..lesson_rules import LessonRejected, build_lesson_context, parse_lesson_json
+from ..lesson_rules import (
+    MAX_MATERIAL_CHARS,
+    LessonRejected,
+    as_data,
+    build_lesson_context,
+    parse_lesson_json,
+    sanitize_lesson,
+)
 from ..scenario import Scenario
 from ..schemas import Lesson, Source
 from .prompts import ANSWER_MODES, CHAT_INSTRUCTION, LESSON_WRITER_INSTRUCTION
@@ -62,11 +71,11 @@ def build_memo(
     if curriculum:
         lines.append("カリキュラム: 複数単元の表。題材に該当する単元だけを使う")
     if materials:
-        lines += [f"- {_clip(text, 600)}（教材{i}）" for i, text in enumerate(materials, 1)]
+        lines += [f"- {_clip(as_data(text), MAX_MATERIAL_CHARS)}（教材{i}）" for i, text in enumerate(materials, 1)]
     else:
         lines.append("- （教材なし。一般的な知識の範囲で、確かなことだけを書く）")
     if scenario_text:
-        lines.append(f"<scenario>\n{_clip(scenario_text, 20_000)}\n</scenario>")
+        lines.append(f"<scenario>\n{_clip(as_data(scenario_text), 20_000)}\n</scenario>")
     lines.append("授業の文章はすべて日本語で書く（中国語の簡体字や英語を混ぜない）。")
     return "\n".join(lines)
 
@@ -173,27 +182,33 @@ class LocalLessonPlanner:
         if scenario is not None and scenario.data:
             raise LessonRejected("ローカル環境では PDF を読めません（.md または .xlsx を使ってください）")
         memo = build_memo(topic, grade, media, materials, scenario.text if scenario else None, minutes, purpose, scenario.curriculum if scenario else False)
-        cached = self._cache_path(memo)
+        # 保管するのは、教材から作ったふつうの授業だけ。答案・弱点・間違いノートや、先生が渡した資料から作った授業は、
+        # 個人の情報や非公開の内容が入りうるので、ディスクに残さない
+        cached = self._cache_path(memo) if purpose == "lesson" and scenario is None else None
         if cached is not None and cached.is_file():
             try:
-                return Lesson.model_validate_json(cached.read_text(encoding="utf-8")), []
-            except ValueError:
-                cached.unlink(missing_ok=True)  # 壊れた保管は捨てて、作り直す
+                saved = Lesson.model_validate_json(cached.read_text(encoding="utf-8"))
+                return sanitize_lesson(saved, media, minutes, purpose), []
+            except (ValueError, LessonRejected):
+                cached.unlink(missing_ok=True)  # 壊れた・授業として成り立たない保管は捨てて、作り直す
         messages = [{"role": "system", "content": self._system}, {"role": "user", "content": memo}]
         for attempt in (1, 2):
             text = await self._client.complete(messages, schema=self._schema)
             try:
-                lesson = balance_answers(parse_lesson_json(text))
+                # 検証を通ったものだけを保管する（通らないものを残すと、同じ単元がずっと失敗し続ける）
+                lesson = balance_answers(sanitize_lesson(parse_lesson_json(text), media, minutes, purpose))
                 if cached is not None and lesson.allowed:
                     cached.parent.mkdir(parents=True, exist_ok=True)
-                    cached.write_text(lesson.model_dump_json(), encoding="utf-8")
+                    tmp = cached.with_name(f"{uuid.uuid4().hex}.tmp")  # 書き込み途中のファイルを読ませない
+                    tmp.write_text(lesson.model_dump_json(), encoding="utf-8")
+                    os.replace(tmp, cached)
                 return lesson, []  # 検索をしないので、出典はなし
             except LessonRejected:
                 if attempt == 2:
                     raise
                 messages += [
                     {"role": "assistant", "content": text},
-                    {"role": "user", "content": "JSON スキーマに合う JSON オブジェクト 1 つだけを、もう一度出力してください。"},
+                    {"role": "user", "content": "JSON スキーマに合い、必須の項目が空でない JSON オブジェクト 1 つだけを、もう一度出力してください。"},
                 ]
         raise AssertionError("unreachable")
 
@@ -218,6 +233,9 @@ class LocalChatResponder:
         while len(self._history) > self._max_lessons:
             self._history.popitem(last=False)
         return text
+
+    async def forget(self, lesson_id: str) -> None:
+        self._history.pop(lesson_id, None)
 
 
 async def unload(base_url: str, model: str, timeout: float = 10) -> None:

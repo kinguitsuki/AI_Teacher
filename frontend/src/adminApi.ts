@@ -1,3 +1,4 @@
+import { DEFAULT_TIMEOUT_MS, isTimeout, withTimeout } from './http'
 import type { Lesson } from './types'
 
 // 管理画面の API。管理トークン（運営者が決めた ADMIN_TOKEN）は、ビルドに埋め込まず、画面で入力する。
@@ -38,12 +39,16 @@ function statusMessage(status: number): string {
   return `管理 API がエラーを返しました（${status}）`
 }
 
-async function call(token: string, path: string, init: RequestInit = {}): Promise<Response> {
+const VIDEO_TIMEOUT_MS = 180_000
+
+async function call(token: string, path: string, init: RequestInit = {}, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<Response> {
   const headers = new Headers(init.headers)
   headers.set('Authorization', `Bearer ${token}`)
   headers.set('X-Runtime-Mode', 'production')
   if (init.body) headers.set('Content-Type', 'application/json')
-  const response = await fetch(`${BASE}/api/admin${path}`, { ...init, headers })
+  const response = await fetch(`${BASE}/api/admin${path}`, { ...init, headers, signal: withTimeout(timeoutMs, init.signal) }).catch((error: unknown) => {
+    throw isTimeout(error) ? new AdminError(0, '管理 API から応答がありませんでした') : error
+  })
   if (!response.ok) throw new AdminError(response.status, statusMessage(response.status))
   return response
 }
@@ -65,5 +70,5 @@ export const adminApi = {
 
   /** 映像は Authorization ヘッダーが要るので、Blob にして、呼び出し側が URL.createObjectURL で再生する */
   video: async (token: string, id: string, kind: 'video' | 'teacher-video'): Promise<Blob> =>
-    (await call(token, `${unitPath(id)}/${kind}`)).blob(),
+    (await call(token, `${unitPath(id)}/${kind}`, {}, VIDEO_TIMEOUT_MS)).blob(),
 }

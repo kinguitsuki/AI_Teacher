@@ -1,3 +1,5 @@
+🌐 [English](en/pitch-script.md) | **日本語**
+
 # 発表カンペ（英語＋日本語訳・約80秒）
 
 Google AI Challenge の発表用。持ち時間は約90秒で、アプリを動かす時間（約25秒）を含む。

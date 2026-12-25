@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import type { McpConnector, McpItem, Media, Purpose } from '../types'
 import { MediaChoice } from './MediaChoice'
@@ -38,7 +38,14 @@ export function McpForm({ busy, onBack, onSubmit }: Props) {
   }
   useEffect(load, [])
 
+  // いま行っている検索。連携先を変えたら中断し、遅れて届いた前の連携先の結果を、いまの一覧に混ぜない
+  const activeSearch = useRef<AbortController | null>(null)
+  useEffect(() => () => activeSearch.current?.abort(), [])
+
   const chooseConnector = (id: string) => {
+    activeSearch.current?.abort()
+    activeSearch.current = null
+    setSearching(false)
     setConnectorId(id)
     setItems(null)
     setItemId(null)
@@ -49,16 +56,21 @@ export function McpForm({ busy, onBack, onSubmit }: Props) {
     event.preventDefault()
     const text = query.trim()
     if (!connectorId || !text || searching) return
+    const current = new AbortController()
+    activeSearch.current = current
     setSearching(true)
     setProblem(null)
     setItemId(null)
     try {
-      setItems((await api.searchMcp(connectorId, text)).items)
+      const { items: found } = await api.searchMcp(connectorId, text, current.signal)
+      if (current.signal.aborted) return
+      setItems(found)
     } catch (e) {
+      if (current.signal.aborted) return
       setItems(null)
       setProblem(e instanceof ApiError ? e.message : '検索に失敗しました。もう一度お試しください。')
     } finally {
-      setSearching(false)
+      if (!current.signal.aborted) setSearching(false)
     }
   }
 

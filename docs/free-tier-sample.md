@@ -1,6 +1,8 @@
+🌐 [English](en/free-tier-sample.md) | **日本語**
+
 # 無料のモデルで、授業のサンプルを作る
 
-本番想定のモデル（授業: `gemini-3.8-flash` / 会話: `gemini-3.5-flash-lite` / 動画: `gemini-omni-1.1-flash`）ではなく、
+本番想定のモデル（授業: `gemini-3.8-flash` / 会話: `gemini-3.5-flash-lite` / 動画: `gemini-omni-1.2-flash`）ではなく、
 **無料枠のある一般公開モデル**で、授業の中身と動画プロンプトの出来を確かめる手順です。
 
 ## 1. キーとモデル（backend/.env）

@@ -1,3 +1,5 @@
+🌐 [English](en/TODO.md) | **日本語**
+
 # 残タスク（締切 2026-11-30）
 
 ## A. Gemini で必要な API（キーは Google AI Studio の `GOOGLE_API_KEY` 1 つ）
@@ -8,7 +10,7 @@
 | 2 | `generateContent` | 生徒との会話 | `gemini-3.5-flash-lite`（`CHAT_MODEL`） | あり |
 | 3 | `generateContent` の PDF 添付 | オリジナル授業のシナリオ読み取り | 1 と同じ | あり（送信内容が学習に使われうる） |
 | 4 | Embeddings（`embed_content`） | 教材 RAG の検索 | `gemini-embedding-001` | あり |
-| 5 | Interactions API | 動画の授業（`media=video` だけ） | `gemini-omni-1.1-flash` | 使えない可能性が高い（課金） |
+| 5 | Interactions API | 動画の授業（`media=video` だけ） | `gemini-omni-1.2-flash` | 使えない可能性が高い（課金） |
 
 - スライド授業だけなら 5 は不要。
 - `docs/accounts-setup.md` の `.env` 例（2.5 系）と `config.py` の既定（3.x 系）が食い違っている。どちらかにそろえる。

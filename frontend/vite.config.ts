@@ -12,5 +12,5 @@ export default defineConfig({
     proxy: { '/api': 'http://127.0.0.1:8000' },
   },
   build: { sourcemap: false },
-  test: { environment: 'node', include: ['src/**/*.test.ts'] },
+  test: { environment: 'node', include: ['src/**/*.test.{ts,tsx}'] /* 画面のテスト（.tsx）は、ファイルの先頭で jsdom を指定する */ },
 })

@@ -10,11 +10,14 @@ import logging
 import time
 import uuid
 from collections import OrderedDict
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
-from datetime import date
 from pathlib import Path
+from typing import Any
+from weakref import WeakValueDictionary
 
 from .agents.teacher import LessonPlanner
+from .budget import DailyBudget
 from .curriculum import Retriever, Unit
 from .guard import looks_unsafe
 from .lesson_rules import LessonRejected, attach_slide_images, build_teacher_prompt, build_video_prompt, sanitize_lesson
@@ -85,6 +88,8 @@ class LessonStore:
         local: Engine | None = None,
         clips: ClipStore | None = None,
         demo_local_ai: bool = False,
+        max_restored: int = 200,
+        on_discard: Callable[[LessonRecord], Awaitable[None]] | None = None,
     ) -> None:
         self._clips = clips
         self._engines: dict[str, Engine] = {"demo": Engine(planner, video_generator, cache)}
@@ -94,14 +99,17 @@ class LessonStore:
         self._library = library
         self._original_library = original_library
         self._max_stored = max_stored
-        self._max_videos_per_day = max_videos_per_day
+        self._max_restored = max_restored
+        self._on_discard = on_discard  # 授業を捨てるときの後始末（会話の履歴を消す）
         self._mock = mock
         self._demo_local_ai = demo_local_ai
         self._records: OrderedDict[str, LessonRecord] = OrderedDict()
+        # お気に入りから見返す授業。アクセスコードなしで増やせるので、枠を分けて、作成中・受講中の授業を追い出せないようにする
+        self._restored: OrderedDict[str, LessonRecord] = OrderedDict()
         self._tasks: set[asyncio.Task] = set()  # タスクが GC されないよう参照を保持する
         self._video_slots = asyncio.Semaphore(video_concurrency)
-        self._budget_day = date.today()
-        self._videos_today = 0
+        self._video_budget = DailyBudget(max_videos_per_day)
+        self._unit_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()  # 使い終わったロックは自動で消える
 
     # ---- 公開 API ----
     @property
@@ -147,15 +155,30 @@ class LessonStore:
         return True
 
     def _start(self, record: LessonRecord) -> LessonRecord:
-        self._records[record.id] = record
-        while len(self._records) > self._max_stored:
-            self._records.popitem(last=False)
-        if self._ready_from_library(record):
-            return record
-        task = asyncio.create_task(self._run(record))
+        self._keep(self._records, record, self._max_stored)
+        if not self._ready_from_library(record):
+            self._spawn(self._run(record))
+        return record
+
+    def _keep(self, shelf: OrderedDict[str, LessonRecord], record: LessonRecord, limit: int) -> None:
+        shelf[record.id] = record
+        while len(shelf) > limit:
+            _, old = shelf.popitem(last=False)
+            if self._on_discard is not None:
+                self._spawn(self._discard(old))
+
+    async def _discard(self, record: LessonRecord) -> None:
+        assert self._on_discard is not None
+        await self._on_discard(record)
+
+    def _spawn(self, work: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(work)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
-        return record
+
+    def unit_lock(self, lib_id: str) -> asyncio.Lock:
+        """保管庫の 1 件（台本と映像の組）を作るときのロック。同時に始めても、作るのは 1 回だけにする。"""
+        return self._unit_locks.setdefault(lib_id, asyncio.Lock())
 
     def create_original(self, scenario: Scenario, media: str, minutes: int | None = None, purpose: str = "lesson", env: str = "demo") -> LessonRecord:
         """オリジナルの授業。教材 DB の単元ではなく、学校や教育機関が作った授業シナリオ（PDF・テキスト）から作る。"""
@@ -169,22 +192,26 @@ class LessonStore:
             minutes=minutes,
             purpose=purpose,
             scenario=scenario,
-            library_key=self._original_key(scenario, media, minutes, purpose),
+            library_key=self._original_key(scenario, media, minutes, purpose),  # 題材（topic）は scenario.name
         )
         return self._start(record)
 
     def _original_key(self, scenario: Scenario, media: str, minutes: int | None, purpose: str) -> str | None:
-        """「自分の教材」の授業を、保管庫に入れる名前。運営者が許可したときだけ。資料の中身・形式・長さが同じなら、同じ名前になる。
+        """「自分の教材」の授業を、保管庫に入れる名前。運営者が許可したときだけ。資料の中身・題材・形式・長さが同じなら、同じ名前になる。
+
+        題材（今回学ぶ単元）も含める。同じカリキュラム表から、別の単元の授業を作るため。
 
         保存するのは、できあがった授業（台本・映像）だけで、資料のファイルは保存しない。
         答案や弱点の分析（purpose が lesson 以外）は、個人の情報が入りうるので、保管庫には入れない。"""
         if not self._original_library or self._library is None or self._mock or purpose != "lesson":
             return None
         digest = hashlib.sha256()
-        digest.update(b"original-v1|")
+        digest.update(b"original-v2|")
         digest.update(scenario.data or b"")
         digest.update(b"|")
         digest.update((scenario.text or "").encode())
+        digest.update(b"|")
+        digest.update(scenario.name.encode())
         digest.update(f"|{media}|{minutes}|{int(scenario.curriculum)}".encode())
         return "orig-" + digest.hexdigest()[:40]
 
@@ -229,13 +256,11 @@ class LessonStore:
             video_status="skipped",
             lesson=lesson,
         )
-        self._records[record.id] = record
-        while len(self._records) > self._max_stored:
-            self._records.popitem(last=False)
+        self._keep(self._restored, record, self._max_restored)
         return record
 
     def get(self, lesson_id: str) -> LessonRecord | None:
-        return self._records.get(lesson_id)
+        return self._records.get(lesson_id) or self._restored.get(lesson_id)
 
     def view(self, record: LessonRecord) -> LessonView:
         return LessonView(
@@ -273,8 +298,7 @@ class LessonStore:
 
             engine = self._engines[record.env]
             # 単元の授業（台本）は、一度作ったら使いまわす。作り直すのは、管理画面で消したときだけ
-            reuse = self._reusable(record)
-            lesson, sources = await self._plan(record, engine, reuse=reuse)
+            lesson, sources = await self._plan(record, engine)
             if not lesson.allowed:
                 return self._refuse(record, lesson.refusal_reason or REFUSAL_MESSAGE)
 
@@ -303,16 +327,26 @@ class LessonStore:
         """保管庫を使う授業か。教材 DB の単元か、許可された「自分の教材」の、ふつうの授業だけ（本物のモード）。"""
         return self._lib_id(record) is not None
 
-    async def _plan(self, record: LessonRecord, engine: Engine, reuse: bool) -> tuple[Lesson, list[Source]]:
+    async def _plan(self, record: LessonRecord, engine: Engine) -> tuple[Lesson, list[Source]]:
         """授業（台本）を、保管庫にあればそれを、無ければ新しく作る。"""
         lib_id = self._lib_id(record)
-        if reuse:
-            assert self._library is not None and lib_id is not None
-            saved = self._library.load_lesson(lib_id)
-            if saved is not None:
-                record.references = saved.references
-                return saved.lesson, saved.sources
+        if lib_id is None:
+            return await self._design(record, engine)
+        assert self._library is not None
+        saved = self._library.load_lesson(lib_id)  # あれば、ほかの人の映像づくりを待たずに使う
+        if saved is None:
+            async with self.unit_lock(lib_id):
+                saved = self._library.load_lesson(lib_id)  # 待っている間に、ほかの人が作っていた
+                if saved is None:
+                    lesson, sources = await self._design(record, engine)
+                    if lesson.allowed:
+                        self._library.save_lesson(lib_id, SavedLesson(lesson, sources, record.references))
+                    return lesson, sources
+        record.references = saved.references
+        return saved.lesson, saved.sources
 
+    async def _design(self, record: LessonRecord, engine: Engine) -> tuple[Lesson, list[Source]]:
+        """授業（台本）を新しく作り、検証して返す。保管はしない。"""
         # RAG: 選んだ単元に関係する教材を検索し、授業づくりの入力に添える（オリジナルの授業は、シナリオが設計図）
         chunks = await self._retriever.retrieve(record.unit) if record.unit else []
         if record.unit:
@@ -331,54 +365,69 @@ class LessonStore:
         lesson = sanitize_lesson(lesson, record.media, record.minutes, record.purpose)
         if lesson.allowed:
             lesson = attach_slide_images(lesson, chunks)  # スライドの画像は、教材 DB のものだけを付ける
-            if reuse:
-                assert self._library is not None and lib_id is not None
-                self._library.save_lesson(lib_id, SavedLesson(lesson, sources, record.references))
         return lesson, sources
 
     # ---- 管理画面から（単元ごとの事前生成） ----
-    async def build_unit_lesson(self, unit: Unit, minutes: int | None = None) -> Lesson:
-        """単元の台本を作って保管庫に入れる（すでにあれば、それを返す）。拒否されたら LessonRejected。"""
+    # 保管はしない。いつ置き換えるかは、呼び出す側（UnitAdmin）が unit_lock を取って決める
+    async def design_unit_lesson(self, unit: Unit, minutes: int | None = None) -> SavedLesson:
+        """単元の台本を新しく作る。拒否されたら LessonRejected。"""
         record = LessonRecord(id=uuid.uuid4().hex, topic=unit.title, grade=unit.grade, subject=unit.subject, media=unit.media, unit=unit, minutes=minutes)
-        lesson, _ = await self._plan(record, self._engines["demo"], reuse=self._library is not None)
+        lesson, sources = await self._design(record, self._engines["demo"])
         if not lesson.allowed:
             raise LessonRejected(lesson.refusal_reason or REFUSAL_MESSAGE)
-        return lesson
+        return SavedLesson(lesson, sources, record.references)
 
-    async def build_unit_video(self, unit: Unit, lesson: Lesson, *, teacher: bool, part: int = 1) -> str | None:
-        """単元の映像（teacher=True なら先生の映像）を作って保管庫に入れる。失敗したら、理由の文を返す。"""
+    async def render_unit_videos(self, lesson: Lesson, parts: list[int]) -> dict[int, bytes | VideoGenerationError]:
+        """単元の映像を作る。1 本ずつ、できた中身か、失敗の理由を返す。"""
         video = self._engines["demo"].video
-        if video is None or self._library is None:
-            return "動画の生成は無効です。"
-        if teacher and not getattr(video, "uses_teacher_reference", False):
-            return "先生の参照画像（VIDEO_REFERENCE_IMAGE_PATH）が設定されていません。"
-        if not self._take_video_budget():
-            return "本日の動画生成の上限に達しました。"
-        try:
-            async with self._video_slots:
-                if teacher:
-                    data = await video.generate(build_teacher_prompt(), teacher=True)  # type: ignore[call-arg]
-                else:
-                    data = await video.generate(build_video_prompt(lesson, part=part))
-        except VideoGenerationError as exc:
-            return str(exc)
-        self._library.put_video("teacher_video" if teacher else VIDEO_KIND[part], unit.id, data)
-        return None
+        if video is None:
+            return {p: VideoGenerationError("動画の生成は無効です。") for p in parts}
+        if not self._video_budget.take(len(parts)):
+            return {p: VideoGenerationError("本日の動画生成の上限に達しました。") for p in parts}
+
+        async def one(part: int) -> bytes | VideoGenerationError:
+            try:
+                async with self._video_slots:
+                    return await video.generate(build_video_prompt(lesson, part=part))
+            except VideoGenerationError as exc:
+                return exc
+
+        return dict(zip(parts, await asyncio.gather(*(one(p) for p in parts)), strict=True))
+
+    async def render_teacher_video(self) -> bytes:
+        """先生の映像を作る。作れないときは VideoGenerationError。"""
+        video = self._engines["demo"].video
+        if video is None:
+            raise VideoGenerationError("動画の生成は無効です。")
+        if not getattr(video, "uses_teacher_reference", False):
+            raise VideoGenerationError("先生の参照画像（VIDEO_REFERENCE_IMAGE_PATH）が設定されていません。")
+        if not self._video_budget.take():
+            raise VideoGenerationError("本日の動画生成の上限に達しました。")
+        async with self._video_slots:
+            return await video.generate(build_teacher_prompt(), teacher=True)  # type: ignore[call-arg]
 
     @staticmethod
     def _refuse(record: LessonRecord, message: str) -> None:
         record.status, record.message = "refused", message
 
-    def _take_video_budget(self, count: int = 1) -> bool:
-        today = date.today()
-        if today != self._budget_day:
-            self._budget_day, self._videos_today = today, 0
-        if self._videos_today + count > self._max_videos_per_day:
-            return False
-        self._videos_today += count
-        return True
-
     async def _make_video(self, record: LessonRecord, lesson: Lesson, engine: Engine) -> None:
+        lib_id = self._lib_id(record)
+        if lib_id is None:
+            return await self._build_video(record, lesson, engine, None)
+        assert self._library is not None
+        lock = self.unit_lock(lib_id)
+        if lock.locked():
+            record.video_status = "generating"  # 同じ単元の映像を、ほかの人の授業で作っている。できるのを待つ
+        async with lock:
+            # 待っている間に、管理画面で台本が作り直された（消された）なら、保管庫の映像はこの授業の台本と合わない。
+            # 保管庫は読み書きせず、この授業の台本に合う映像を使う
+            saved = self._library.load_lesson(lib_id)
+            if saved is None or saved.lesson.model_dump() != lesson.model_dump():
+                lib_id = None
+            await self._build_video(record, lesson, engine, lib_id)
+
+    async def _build_video(self, record: LessonRecord, lesson: Lesson, engine: Engine, lib_id: str | None) -> None:
+        """映像をそろえる。lib_id があれば保管庫、なければプロンプトごとのキャッシュを使う。"""
         video, cache = engine.video, engine.cache
         if video is None or cache is None:
             record.video_status = "skipped"  # モック時・ローカル環境など
@@ -386,16 +435,14 @@ class LessonStore:
 
         # 映像は、15 秒を 2 本（前半・後半）。授業の映像は、人物が出ない無音の映像（先生は、先生の映像と音声合成で話す）
         parts = [1, 2] if lesson.video_prompt_2_en.strip() else [1]
-        reuse = self._reusable(record)
         found: dict[int, Path] = {}
         todo: list[tuple[int, str, str]] = []  # (何本目か, プロンプト, キャッシュのキー)
         for part in parts:
             prompt = build_video_prompt(lesson, part=part)
             key = video.cache_key(prompt)
-            if reuse:
+            if lib_id is not None:
                 # 単元の映像は、一度作ったら使いまわす（作り直すのは、管理画面で消したときだけ）
-                lib_id = self._lib_id(record)
-                assert self._library is not None and lib_id is not None
+                assert self._library is not None
                 saved = self._library.file(VIDEO_KIND[part], lib_id)
             else:
                 saved = cache.get(key)
@@ -405,7 +452,7 @@ class LessonStore:
                 todo.append((part, prompt, key))
 
         if todo:
-            if not self._take_video_budget(len(todo)):
+            if not self._video_budget.take(len(todo)):
                 record.video_status, record.message = "skipped", "本日の動画生成の上限に達したため、映像なしで進めます。"
                 return
             record.video_status = "generating"
@@ -413,14 +460,18 @@ class LessonStore:
             async def one(part: int, prompt: str, key: str) -> tuple[int, Path]:
                 async with self._video_slots:
                     data = await video.generate(prompt)
-                if reuse:
-                    lib_id = self._lib_id(record)
-                    assert self._library is not None and lib_id is not None
+                if lib_id is not None:
+                    assert self._library is not None
                     return part, self._library.put_video(VIDEO_KIND[part], lib_id, data)
                 return part, cache.put(key, data)
 
+            # 1 本が失敗しても、もう 1 本が終わるまで待つ（ロックを放したあとに、保管庫へ書き込ませない）
+            results = await asyncio.gather(*(one(*t) for t in todo), return_exceptions=True)
             try:
-                found.update(await asyncio.gather(*(one(*t) for t in todo)))
+                for result in results:
+                    if isinstance(result, BaseException):
+                        raise result
+                    found[result[0]] = result[1]
             except VideoGenerationError as exc:
                 # 動画が作れなくても授業は続けられる（台本とクイズは使える）。できた分は保管庫に残り、次は足りない分だけ作る
                 log.warning("video skipped: %s", exc)

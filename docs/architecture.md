@@ -1,3 +1,5 @@
+🌐 [English](en/architecture.md) | **日本語**
+
 # アーキテクチャ図 / Architecture
 
 図中の文字は英語、説明は日本語です。(Diagram labels are in English; prose is in Japanese. An English overview is in [README.en.md](../README.en.md).)

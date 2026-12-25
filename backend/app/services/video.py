@@ -1,6 +1,6 @@
 """授業動画の生成（Gemini Omni）とディスクキャッシュ。
 
-Veo 3.1 は 2026-10-22 に停止された。後継の gemini-omni-1.1-flash は generate_content ではなく
+Veo 3.1 は 2026-10-22 に停止された。後継の gemini-omni-1.2-flash は generate_content ではなく
 Interactions API（client.interactions.create）で動画を返す。
 動画は既定で音声付き、結果は base64 でインライン返却される（4MB 超は delivery=uri の指定が必要）。
 """

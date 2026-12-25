@@ -62,9 +62,9 @@ const toQa = () =>
   run([
     { type: 'start' },
     { type: 'snapshot', view: view(readyVideo) },
-    { type: 'speechEnded' }, // 導入が終わる
+    { type: 'speechEnded', speech: 'intro' }, // 導入が終わる
     { type: 'videoEnded' }, // 映像が終わる
-    { type: 'speechEnded' }, // 解説が終わる
+    { type: 'speechEnded', speech: 'explanation' }, // 解説が終わる
   ])
 
 describe('授業の進行', () => {
@@ -88,20 +88,20 @@ describe('授業の進行', () => {
     let { state } = run([{ type: 'start' }, { type: 'snapshot', view: slidesView }])
     expect(state.phase).toBe('intro')
 
-    const result = step(state, { type: 'speechEnded' }) // 導入が終わる
+    const result = step(state, { type: 'speechEnded', speech: 'intro' }) // 導入が終わる
     expect(result.state.phase).toBe('explaining')
     expect(result.say).toBe(lesson.explanation)
     expect(result.explain).toBe(true) // 呼び出し側は、これを見てスライドを 1 枚ずつ説明する
 
     state = result.state
-    expect(step(state, { type: 'speechEnded' }).state.phase).toBe('qa') // 説明が終われば、質問タイム
+    expect(step(state, { type: 'speechEnded', speech: 'explanation' }).state.phase).toBe('qa') // 説明が終われば、質問タイム
   })
 
   it('導入が終わっても映像が生成中なら待つ。できたら映像に切り替わる', () => {
     const { state, said } = run([
       { type: 'start' },
       { type: 'snapshot', view: view() },
-      { type: 'speechEnded' },
+      { type: 'speechEnded', speech: 'intro' },
       { type: 'snapshot', view: view() }, // まだ生成中
     ])
     expect(state.phase).toBe('waiting_video')
@@ -115,21 +115,21 @@ describe('授業の進行', () => {
   it('導入を話している間に映像ができても、導入を途中で切らない', () => {
     const { state } = run([{ type: 'start' }, { type: 'snapshot', view: view() }, { type: 'snapshot', view: view(readyVideo) }])
     expect(state.phase).toBe('intro')
-    expect(run([{ type: 'speechEnded' }], state).state.phase).toBe('watching')
+    expect(run([{ type: 'speechEnded', speech: 'intro' }], state).state.phase).toBe('watching')
   })
 
   it('映像が終わったら先生が戻って解説を一度だけ話し、終わったら質問タイムへ', () => {
     const { state, said } = run([
       { type: 'start' },
       { type: 'snapshot', view: view(readyVideo) },
-      { type: 'speechEnded' },
+      { type: 'speechEnded', speech: 'intro' },
       { type: 'videoEnded' },
       { type: 'videoEnded' }, // 二重に届いても無視される
     ])
     expect(state.phase).toBe('explaining')
     expect(said).toEqual([lesson.intro, VIDEO_READY_LINE, lesson.explanation])
 
-    const qa = run([{ type: 'speechEnded' }], state)
+    const qa = run([{ type: 'speechEnded', speech: 'explanation' }], state)
     expect(qa.state.phase).toBe('qa')
     expect(qa.said).toEqual([QA_PROMPT_LINE]) // 先生が質問を促す
   })
@@ -139,7 +139,7 @@ describe('授業の進行', () => {
       const { state, said } = run([
         { type: 'start' },
         { type: 'snapshot', view: view({ status: 'ready', video_status }) },
-        { type: 'speechEnded' },
+        { type: 'speechEnded', speech: 'intro' },
       ])
       expect(state.phase).toBe('explaining')
       expect(said).toEqual([lesson.intro, lesson.explanation])
@@ -156,9 +156,40 @@ describe('授業の進行', () => {
   })
 
   it('質問への返答など、授業の流れ以外の発話の終了は無視する', () => {
-    const watching = run([{ type: 'start' }, { type: 'snapshot', view: view(readyVideo) }, { type: 'speechEnded' }]).state
+    const watching = run([{ type: 'start' }, { type: 'snapshot', view: view(readyVideo) }, { type: 'speechEnded', speech: 'intro' }]).state
     expect(watching.phase).toBe('watching')
-    expect(run([{ type: 'speechEnded' }], watching).state.phase).toBe('watching')
+    expect(run([{ type: 'speechEnded', speech: 'videoReady' }], watching).state.phase).toBe('watching')
+  })
+
+  it('「映像ができました」の途中で映像をとばしても、その発話の終わりを、解説の終わりと取り違えない', () => {
+    const { state } = run([
+      { type: 'start' },
+      { type: 'snapshot', view: view(readyVideo) },
+      { type: 'speechEnded', speech: 'intro' },
+      { type: 'videoEnded' }, // 発話の途中でとばした
+      { type: 'speechEnded', speech: 'videoReady' }, // とばしたあとに届く
+    ])
+    expect(state.phase).toBe('explaining')
+    expect(run([{ type: 'speechEnded', speech: 'explanation' }], state).state.phase).toBe('qa')
+  })
+
+  it('話す文言には、必ず発話の種類が付く', () => {
+    const intro = step(run([{ type: 'start' }]).state, { type: 'snapshot', view: view() })
+    expect(intro.speech).toBe('intro')
+    expect(step(intro.state, { type: 'snapshot', view: view({ status: 'failed', message: 'x' }) }).speech).toBe('notice')
+  })
+
+  it('状況を取れなくなったら、台本がなければ失敗、映像待ちなら映像なしで解説へ進む', () => {
+    expect(run([{ type: 'start' }, { type: 'pollFailed' }]).state.phase).toBe('failed')
+
+    const waiting = run([{ type: 'start' }, { type: 'snapshot', view: view() }, { type: 'speechEnded', speech: 'intro' }]).state
+    expect(waiting.phase).toBe('waiting_video')
+    expect(run([{ type: 'pollFailed' }], waiting).state.phase).toBe('explaining')
+
+    // 導入の途中なら、導入は最後まで話し、そのあと解説へ
+    const intro = run([{ type: 'start' }, { type: 'snapshot', view: view() }, { type: 'pollFailed' }]).state
+    expect(intro.phase).toBe('intro')
+    expect(run([{ type: 'speechEnded', speech: 'intro' }], intro).state.phase).toBe('explaining')
   })
 
   it('リセットで最初に戻る', () => {
@@ -193,7 +224,7 @@ describe('授業の最後のクイズ', () => {
     const { state } = run([
       { type: 'start' },
       { type: 'snapshot', view: view(readyVideo) },
-      { type: 'speechEnded' },
+      { type: 'speechEnded', speech: 'intro' },
       { type: 'videoEnded' },
     ])
     expect(state.phase).toBe('explaining')

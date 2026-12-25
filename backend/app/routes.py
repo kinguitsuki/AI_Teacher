@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, Response
 
 from .agents import openai_compat
 from .agents.teacher import ChatResponder
+from .budget import DailyBudget
 from .config import Settings
 from .curriculum import IMAGE_NAME_PATTERN, IMAGES_DIR, SUBJECTS, UNIT_ID_PATTERN, CurriculumStore
 from .guard import clean_text, looks_unsafe
@@ -51,7 +52,7 @@ from .admin import TARGETS, UnitAdmin
 from .security import enforce_access_code, enforce_rate_limit, require_admin
 from .services import heygen
 from .services.clips import CLIP_KEY_PATTERN, FACE_TYPES, ClipStore
-from .services.speech import SpeechError, SpeechSynthesizer
+from .services.speech import SpeechError, SpeechLimitError, SpeechSynthesizer
 
 log = logging.getLogger("ai_teacher.routes")
 
@@ -59,7 +60,8 @@ router = APIRouter(prefix="/api")
 
 # 授業 ID は uuid4 の 16 進 32 桁のみ。それ以外はルーティング時点で 422 にする
 LessonId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
-Guarded = [Depends(enforce_access_code), Depends(enforce_rate_limit)]
+# 順番が大事: レート制限が先。あとにすると、アクセスコードの間違いが数えられず、総当たりできる
+Guarded = [Depends(enforce_rate_limit), Depends(enforce_access_code)]
 
 
 @dataclass
@@ -73,6 +75,7 @@ class Services:
     clips: ClipStore | None = None
     admin: UnitAdmin | None = None  # 管理画面（本物のモードで、保管庫があるときだけ）
     speech: SpeechSynthesizer | None = None  # 先生の声（本物のモードだけ。None なら画面がブラウザの読み上げに戻る）
+    chat_budget: DailyBudget | None = None  # 会話の 1 日の上限（本物のモードだけ）
     demo_runtime: bool = False
     demo_local_ai: bool = False
     demo_model: str | None = None
@@ -83,34 +86,42 @@ async def get_services(request: Request) -> Services:
     if mode not in ("demo", "production"):
         raise HTTPException(400, "利用モードが不正です")
     if mode == "demo":
-        if not hasattr(request.app.state, "demo_services"):
-            from .main import build_services
-            settings = request.app.state.settings.model_copy(update={
-                "mock_mode": True, "google_api_key": None, "heygen_api_key": None,
-                "local_enabled": False, "mcp_connectors_path": None,
-                "video_cache_dir": services_cache(request),
-            })
-            demo_model = None
-            if settings.demo_llm_enabled:
-                if await openai_compat.probe(settings.local_llm_base_url, settings.demo_llm_model) is None:
-                    demo_model = settings.demo_llm_model
-            if demo_model is not None:
-                client = openai_compat.OpenAiCompatClient(
-                    settings.local_llm_base_url, demo_model, timeout=settings.local_llm_timeout_seconds,
-                )
-                request.app.state.demo_services = build_services(
-                    settings,
-                    planner=openai_compat.LocalLessonPlanner(client, cache_dir=settings.local_lesson_cache_dir),
-                    responder=openai_compat.LocalChatResponder(client),
-                    demo_local_ai=True,
-                )
-                request.app.state.demo_services.demo_local_ai = True
-                request.app.state.demo_services.demo_model = demo_model
-            else:
-                request.app.state.demo_services = build_services(settings)
-            request.app.state.demo_services.demo_runtime = True
+        # 画面は、開いた直後に複数の API を同時に呼ぶ。別々に作ると、片方で作った授業がもう片方に無い、という状態になる
+        async with request.app.state.demo_lock:
+            if not hasattr(request.app.state, "demo_services"):
+                request.app.state.demo_services = await _build_demo_services(request)
         return request.app.state.demo_services
     return request.app.state.services
+
+
+async def _build_demo_services(request: Request) -> Services:
+    from .main import build_services
+
+    settings = request.app.state.settings.model_copy(update={
+        "mock_mode": True, "google_api_key": None, "heygen_api_key": None,
+        "local_enabled": False, "mcp_connectors_path": None,
+        "video_cache_dir": services_cache(request),
+    })
+    demo_model = None
+    if settings.demo_llm_enabled:
+        if await openai_compat.probe(settings.local_llm_base_url, settings.demo_llm_model) is None:
+            demo_model = settings.demo_llm_model
+    if demo_model is not None:
+        client = openai_compat.OpenAiCompatClient(
+            settings.local_llm_base_url, demo_model, timeout=settings.local_llm_timeout_seconds,
+        )
+        services = build_services(
+            settings,
+            planner=openai_compat.LocalLessonPlanner(client, cache_dir=settings.local_lesson_cache_dir),
+            responder=openai_compat.LocalChatResponder(client),
+            demo_local_ai=True,
+        )
+        services.demo_local_ai = True
+        services.demo_model = demo_model
+    else:
+        services = build_services(settings)
+    services.demo_runtime = True
+    return services
 
 
 def services_cache(request: Request) -> str:
@@ -292,7 +303,7 @@ async def create_original_lesson(
     """学校・教育機関のオリジナルの授業。授業シナリオのファイルを受け取り、その流れどおりに授業を作る。
 
     PDF はこのサーバーでは解析せず、Gemini にそのまま読ませる。ファイルは保存しない。
-    大きさは、手前の UploadLimitMiddleware（main.py）が、受け取りの途中で打ち切る。
+    大きさは、手前の BodyLimitMiddleware（main.py）が、受け取りの途中で打ち切る。
     """
     _require_env(services, env)
     data = await file.read(MAX_UPLOAD_BYTES + 1)  # 1 バイト多く読み、超過を見分ける
@@ -365,6 +376,8 @@ async def speech(body: SpeechRequest, services: Deps) -> FileResponse:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "音声合成は設定されていません")
     try:
         path = await services.speech.synthesize(body.text)
+    except SpeechLimitError as exc:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(exc)) from exc
     except SpeechError as exc:
         log.warning("speech failed: %s", exc)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "声を作れませんでした。") from exc
@@ -376,12 +389,18 @@ async def chat(lesson_id: LessonId, body: ChatRequest, services: Deps) -> ChatRe
     record = _record_or_404(services, lesson_id)
     if record.lesson is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "授業の準備がまだ終わっていません")
-    responder = services.local_responder if record.env == "local" and services.local_responder else services.responder
+    local = record.env == "local" and services.local_responder is not None
+    responder = services.local_responder if local and services.local_responder else services.responder
+    if not local and services.chat_budget is not None and not services.chat_budget.take():
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "本日の会話の上限に達しました。明日、もう一度お試しください。")
     try:
         reply = await responder.reply(lesson_id=record.id, message=body.message, lesson=record.lesson, mode=body.mode)
     except Exception:
         log.exception("chat failed")
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "うまく答えられませんでした。もう一度話しかけてください。")
+    finally:
+        if services.store.get(record.id) is None:  # 答えている間に、授業が捨てられた。履歴だけが残らないようにする
+            await responder.forget(record.id)
     return ChatResponse(reply=reply or "ごめんなさい、もう一度言ってもらえますか？")
 
 

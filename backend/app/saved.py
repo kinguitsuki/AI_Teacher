@@ -32,10 +32,12 @@ class SavedLessonError(Exception):
 
 def _all_text(lesson: Lesson) -> list[str]:
     texts = [lesson.title, lesson.intro, lesson.explanation, *lesson.key_points]
+    # 画面には出さない項目も、長さの検査から漏らさない
+    texts += [lesson.refusal_reason or "", lesson.video_prompt_en, lesson.video_prompt_2_en]
     for q in lesson.quiz:
         texts += [q.question, q.explanation, *q.choices]
     for s in lesson.slides:
-        texts += [s.title, s.narration, *s.points, s.image_alt or ""]
+        texts += [s.title, s.narration, *s.points, s.image_alt or "", s.image_url or ""]
     return texts
 
 
@@ -79,5 +81,6 @@ def prepare(lesson: Lesson, media: str, purpose: str) -> Lesson:
             "key_points": [strip(p) for p in lesson.key_points],
             "slides": slides,
             "video_prompt_en": "",
+            "video_prompt_2_en": "",
         }
     )

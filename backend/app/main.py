@@ -5,6 +5,7 @@
 注意: `adk web` は開発専用。このアプリでは起動しない（ADK CVE-2026-79696 の教訓）。
 """
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,15 +18,16 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .agents.mock import MockChatResponder, MockLessonPlanner
 from .agents.openai_compat import LocalChatResponder, LocalLessonPlanner, OpenAiCompatClient
 from .agents.teacher import AdkChatResponder, AdkLessonPlanner, ChatResponder, LessonPlanner
+from .budget import DailyBudget
 from .config import Settings, export_google_credentials, get_settings
 from .curriculum import CurriculumStore, Embedder, GeminiEmbedder, Retriever
-from .lessons import Engine, LessonStore
+from .lessons import Engine, LessonRecord, LessonStore
 from .mcp_demo import build_demo_hub
 from .mcp_sources import McpHub, build_hub, load_connectors
 from .routes import Services, admin_router, router
 from .scenario import MAX_UPLOAD_BYTES
 from .services.clips import ClipStore
-from .security import RateLimiter
+from .security import RateLimiter, parse_proxies
 from .admin import UnitAdmin
 from .services.library import Library
 from .services.speech import GeminiSpeech, SpeechSynthesizer
@@ -34,6 +36,8 @@ from .services.video import MockVideoGenerator, OmniVideoGenerator, VideoCache, 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 _IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+# JSON を受け取る API の本文の上限。いちばん大きいのは、お気に入りの授業（6 万字まで。\uXXXX で書かれても 1 字 6 バイト）
+MAX_JSON_BYTES = 512 * 1024
 _MAX_REFERENCE_BYTES = 4 * 1024 * 1024  # 参照画像の大きさの上限（インラインで送るため）
 
 
@@ -51,6 +55,20 @@ def _load_reference_image(path: str | None) -> tuple[bytes | None, str]:
         logging.getLogger("ai_teacher.video").warning("先生の参照画像が大きすぎるため、使いません")
         return None, mime
     return file.read_bytes(), mime
+
+
+def check_access_code(settings: Settings) -> None:
+    """本物のモード（課金される）で、アクセスコードなしのまま公開されるのを防ぐ。この PC だけで使うなら、警告にとどめる。"""
+    if settings.demo_access_code is not None:
+        return
+    if not settings.local_only and not settings.allow_open_access:
+        raise RuntimeError(
+            "本物のモードを公開するには DEMO_ACCESS_CODE が必要です（誰でも課金される API を呼べてしまうため）。"
+            "前段で利用者を絞っている場合だけ、ALLOW_OPEN_ACCESS=true で起動できます"
+        )
+    logging.getLogger("ai_teacher").warning(
+        "DEMO_ACCESS_CODE が未設定です。この URL を開ける人は誰でも、課金される API（授業・映像・音声・会話）を呼べます"
+    )
 
 
 def build_services(
@@ -79,9 +97,12 @@ def build_services(
     else:
         if settings.google_api_key is None:
             raise RuntimeError("MOCK_MODE=false には GOOGLE_API_KEY が必要です")
+        check_access_code(settings)
         export_google_credentials(settings)
         planner = planner or AdkLessonPlanner(settings.lesson_model, timeout=settings.agent_timeout_seconds)
-        responder = responder or AdkChatResponder(settings.chat_model, timeout=settings.agent_timeout_seconds)
+        responder = responder or AdkChatResponder(
+            settings.chat_model, timeout=settings.agent_timeout_seconds, max_turns=settings.max_chat_turns
+        )
         if video_generator is None and settings.video_enabled:
             reference, mime = _load_reference_image(settings.video_reference_image_path)
             video_generator = OmniVideoGenerator(
@@ -101,6 +122,7 @@ def build_services(
                 settings.tts_voice,
                 settings.tts_cache_dir,
                 timeout=settings.tts_timeout_seconds,
+                budget=DailyBudget(settings.max_speech_per_day),
             )
         embedder = embedder or GeminiEmbedder(settings.google_api_key.get_secret_value(), settings.embedding_model)
 
@@ -124,7 +146,13 @@ def build_services(
 
     library = Library(settings.library_dir) if (not settings.use_mock and settings.library_dir) else None
     clip_store = ClipStore(settings.clip_dir, settings.lipsync_face_path, settings.lipsync_voice)
+
+    async def forget_chat(record: LessonRecord) -> None:
+        await (local_responder if record.env == "local" and local_responder else responder).forget(record.id)
+
     store = LessonStore(
+        on_discard=forget_chat,
+        max_restored=settings.max_restored_lessons,
         local=local_engine,
         clips=clip_store,
         planner=planner,
@@ -145,6 +173,7 @@ def build_services(
             mcp = build_demo_hub() if settings.use_mock else McpHub({})  # 本物のモードで設定が無ければ、連携なし
     admin = UnitAdmin(store, library, curriculum, speech) if library is not None else None
     return Services(
+        chat_budget=None if settings.use_mock else DailyBudget(settings.max_chats_per_day),
         settings=settings, store=store, responder=responder, curriculum=curriculum, mcp=mcp, local_responder=local_responder if local_engine else None, clips=clip_store, speech=speech, admin=admin
     )
 
@@ -167,11 +196,14 @@ def create_app(settings: Settings | None = None, **overrides) -> FastAPI:
     )
     app.state.settings = settings
     app.state.limiter = RateLimiter(settings.rate_limit_per_minute)
+    app.state.failure_limiter = RateLimiter(settings.access_code_failures_per_minute)
+    app.state.trusted_proxies = parse_proxies(settings.trusted_proxies)
+    app.state.demo_lock = asyncio.Lock()
 
     # 外側から順に: Host 検証 -> CORS -> セキュリティヘッダー
     app.add_middleware(SecurityHeadersMiddleware)
     # multipart の枠（境界・項目名）の分を見込んで、ファイルの上限より少し大きく取る
-    app.add_middleware(UploadLimitMiddleware, max_bytes=MAX_UPLOAD_BYTES + 64 * 1024)
+    app.add_middleware(BodyLimitMiddleware, upload_bytes=MAX_UPLOAD_BYTES + 64 * 1024, json_bytes=MAX_JSON_BYTES)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.origins,  # ワイルドカードは使わない
@@ -186,27 +218,31 @@ def create_app(settings: Settings | None = None, **overrides) -> FastAPI:
     return app
 
 
-class UploadLimitMiddleware:
-    """授業シナリオのアップロードだけ、受け取る大きさを制限する（純 ASGI 実装）。認可の判断はここでは行わない。
+class BodyLimitMiddleware:
+    """受け取る本文の大きさを、すべてのルートで制限する（純 ASGI 実装）。認可の判断はここでは行わない。
 
-    ルートの処理が始まる前に、multipart の解析（一時ファイルへの書き出し）が先に進むため、
+    ファイルを受け取るルートだけ大きめにし、それ以外は JSON の上限にする（パスの見間違いは、小さいほうに倒れる）。
+    ルートの処理が始まる前に、multipart の解析（一時ファイルへの書き出し）や JSON の読み込みが先に進むため、
     ここで「宣言された大きさ」と「実際に受け取った大きさ」の両方を見て、超えたら打ち切る。
     """
 
-    PATH = "/api/original-lessons"
+    UPLOAD_PATH = "/api/original-lessons"
 
-    def __init__(self, app, max_bytes: int) -> None:
+    def __init__(self, app, upload_bytes: int, json_bytes: int) -> None:
         self.app = app
-        self.max_bytes = max_bytes
+        self.upload_bytes = upload_bytes
+        self.json_bytes = json_bytes
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"] != self.PATH:
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
-        too_large = HTTPException(413, "ファイルが大きすぎます（5MB まで）。")
+        upload = scope["path"] == self.UPLOAD_PATH
+        max_bytes = self.upload_bytes if upload else self.json_bytes
+        too_large = HTTPException(413, "ファイルが大きすぎます（5MB まで）。" if upload else "送られた内容が大きすぎます。")
         declared = dict(scope["headers"]).get(b"content-length", b"")
-        if declared.isdigit() and int(declared) > self.max_bytes:
+        if declared.isdigit() and int(declared) > max_bytes:
             await JSONResponse({"detail": too_large.detail}, status_code=413)(scope, receive, send)
             return
 
@@ -217,7 +253,7 @@ class UploadLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > max_bytes:
                     raise too_large  # HTTPException は FastAPI がそのまま 413 にする
             return message
 

@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api, setAccessCode, setEnvironment } from './api'
 
+// 応答の形の確認を通る、最小の授業
+const lessonBody = { id: 'x', status: 'planning', video_status: 'pending', lesson: null, references: [], sources: [] }
+
 function mockFetch(status: number, body: unknown) {
   const fn = vi.fn(async () => new Response(JSON.stringify(body), { status }))
   vi.stubGlobal('fetch', fn)
@@ -14,7 +17,7 @@ afterEach(() => {
 
 describe('api クライアント', () => {
   it('授業の作成は POST で、JSON を送る', async () => {
-    const fetchMock = mockFetch(202, { id: 'x' })
+    const fetchMock = mockFetch(202, lessonBody)
     await api.createLesson('sci-photosynthesis')
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
@@ -25,7 +28,7 @@ describe('api クライアント', () => {
   })
 
   it('単元テストは purpose=unit_test で作る', async () => {
-    const fetchMock = mockFetch(202, { id: 'x' })
+    const fetchMock = mockFetch(202, lessonBody)
     await api.createLesson('sci-photosynthesis', 'unit_test')
 
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
@@ -33,7 +36,7 @@ describe('api クライアント', () => {
   })
 
   it('アクセスコードを設定したときだけ X-Demo-Code を付ける', async () => {
-    const fetchMock = mockFetch(200, {})
+    const fetchMock = mockFetch(200, lessonBody)
     await api.getLesson('a'.repeat(32))
     expect(new Headers((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers).has('X-Demo-Code')).toBe(false)
 
@@ -55,7 +58,7 @@ describe('api クライアント', () => {
   })
 
   it('MCP 連携: 検索は連携先の ID と検索語だけを送り、授業は結果の ID だけを送る（教材の本文は送らない）', async () => {
-    const fetchMock = mockFetch(200, { items: [] })
+    const fetchMock = mockFetch(200, { ...lessonBody, items: [] })
     await api.searchMcp('demo-video', '光合成')
     const [searchUrl, search] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(searchUrl).toBe('/api/mcp/search')
@@ -68,7 +71,7 @@ describe('api クライアント', () => {
   })
 
   it('オリジナルの授業: 長さ（分）は指定したときだけ、フォームに入れて送る', async () => {
-    const fetchMock = mockFetch(202, { id: 'x' })
+    const fetchMock = mockFetch(202, lessonBody)
     const file = new File(['x'], 'a.txt')
     await api.createOriginalLesson(file, 'slides', 45)
     await api.createOriginalLesson(file, 'video')
@@ -79,7 +82,7 @@ describe('api クライアント', () => {
   })
 
   it('目的（弱点の補強・対策テスト）を、授業の作成へ渡す', async () => {
-    const fetchMock = mockFetch(202, { id: 'x' })
+    const fetchMock = mockFetch(202, lessonBody)
     await api.createOriginalLesson(new File(['x'], 'a.png'), 'slides', 30, 'weakness')
     await api.createMcpLesson('a'.repeat(32), 'slides', 'practice')
     const [original, mcp] = fetchMock.mock.calls.map((c) => (c as unknown as [string, RequestInit])[1].body)
@@ -99,7 +102,7 @@ describe('授業を作る環境', () => {
     const calls: [string, RequestInit][] = []
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
       calls.push([url, init])
-      return new Response('{}', { status: 200 })
+      return new Response(JSON.stringify({ ...lessonBody, mock: true }), { status: 200 })
     })
     setEnvironment('local')
     await api.createLesson('sci-photosynthesis')
@@ -107,5 +110,39 @@ describe('授業を作る環境', () => {
     setEnvironment('demo')
     expect(JSON.parse(calls[0][1].body as string)).toEqual({ unit_id: 'sci-photosynthesis', purpose: 'lesson', env: 'local' })
     expect(calls[1][0]).toBe('/api/avatar/session?env=local')
+  })
+})
+
+describe('時間の上限・中断・応答の形', () => {
+  const hanging = () => {
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(init.signal?.reason))))
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  it('応答が返らなければ、時間切れの文言でエラーにする', async () => {
+    hanging()
+    const timer = new AbortController()
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timer.signal)
+    const result = api.getLesson('x').catch((e: unknown) => e)
+    timer.abort(new DOMException('timeout', 'TimeoutError'))
+    const error = await result
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).message).toContain('応答がありませんでした')
+  })
+
+  it('呼び出し側が中断したら、AbortError のまま伝える', async () => {
+    hanging()
+    const abort = new AbortController()
+    const result = api.chat('x', 'なぜ？', 'direct', abort.signal)
+    abort.abort()
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it('形の合わない応答は、そのまま画面へ渡さずエラーにする', async () => {
+    mockFetch(200, { ...lessonBody, lesson: { intro: 'a' } })
+    await expect(api.getLesson('x')).rejects.toBeInstanceOf(ApiError)
+    mockFetch(200, {})
+    await expect(api.chat('x', 'a')).rejects.toBeInstanceOf(ApiError)
   })
 })

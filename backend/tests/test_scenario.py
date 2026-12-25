@@ -147,7 +147,7 @@ def test_pdf_scenario_is_accepted_in_mock_mode_but_reported_as_unread(client):
     assert "PDFを受け取りました" in body["lesson"]["slides"][0]["title"]
 
 
-def test_pdf_scenario_is_accepted_in_mock_mode_but_reported_as_unread(client):
+def test_pdf_teaching_plan_is_accepted_in_mock_mode_but_reported_as_unread(client):
     body = wait_for_lesson(client, upload(client, FAKE_PDF, "指導案.pdf").json()["id"])
     assert body["status"] == "ready"
     assert "PDFを受け取りました" in body["lesson"]["slides"][0]["title"]

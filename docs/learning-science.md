@@ -1,3 +1,5 @@
+🌐 [English](en/learning-science.md) | **日本語**
+
 # 学習科学の根拠 / Learning-science background
 
 AI 先生の設計判断と、対応する研究です。**書誌は公開ページ(Crossref・PubMed・arXiv 等)で確認**しました。

@@ -1,3 +1,4 @@
+import { DEFAULT_TIMEOUT_MS, isTimeout, withTimeout } from './http'
 import type { toRequestItems } from './notebook'
 import type { toRestoreBody } from './savedLessons'
 import type { AnswerMode, AvatarSessionInfo, CurriculumSubject, EnvId, EnvironmentInfo, LessonView, McpConnector, McpItem, Media, Purpose } from './types'
@@ -27,17 +28,65 @@ export function setAccessCode(code: string): void {
   accessCode = code
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+const TIMEOUT_MESSAGE = 'サーバーからの応答がありませんでした。もう一度お試しください。'
+const MALFORMED_MESSAGE = 'サーバーの応答を読み取れませんでした。もう一度お試しください。'
+
+// 時間の上限。サーバー側の上限（エージェント 120 秒・ローカル LLM 300 秒・音声合成 60 秒）より少し長くし、サーバーのエラー文を先に受け取る
+const UPLOAD_TIMEOUT_MS = 120_000
+const SPEECH_TIMEOUT_MS = 65_000
+const VIDEO_TIMEOUT_MS = 180_000
+const chatTimeoutMs = () => (environment === 'local' || runtimeMode === 'demo' ? 310_000 : 130_000)
+
+interface RequestOptions<T> extends RequestInit {
+  timeoutMs?: number
+  /** 応答の最低限の形の確認。合わなければ、画面の奥で落ちる前に、ここでエラーにする */
+  check: (body: unknown) => body is T
+}
+
+// 時間切れを、画面に出せるエラーにする。呼び出し側の中断（AbortError）は、そのまま投げる
+async function withApiErrors<R>(run: () => Promise<R>): Promise<R> {
+  try {
+    return await run()
+  } catch (error) {
+    if (isTimeout(error)) throw new ApiError(0, TIMEOUT_MESSAGE)
+    throw error
+  }
+}
+
+async function request<T>(path: string, { timeoutMs = DEFAULT_TIMEOUT_MS, check, ...init }: RequestOptions<T>): Promise<T> {
   const headers = new Headers(init.headers)
   headers.set('X-Runtime-Mode', runtimeMode)
   // FormData（ファイルのアップロード）は、ブラウザが境界つきの Content-Type を付けるので、こちらでは付けない
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   if (accessCode) headers.set('X-Demo-Code', accessCode)
 
-  const response = await fetch(`${BASE}${path}`, { ...init, headers })
-  if (!response.ok) throw new ApiError(response.status, await errorMessage(response))
-  return (await response.json()) as T
+  return withApiErrors(async () => {
+    const response = await fetch(`${BASE}${path}`, { ...init, headers, signal: withTimeout(timeoutMs, init.signal) })
+    if (!response.ok) throw new ApiError(response.status, await errorMessage(response))
+    const body: unknown = await response.json()
+    if (!check(body)) throw new ApiError(0, MALFORMED_MESSAGE)
+    return body
+  })
 }
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const isList = <T,>(v: unknown): v is T[] => Array.isArray(v)
+
+function isLesson(v: unknown): boolean {
+  return isRecord(v) && typeof v.intro === 'string' && typeof v.explanation === 'string' && [v.key_points, v.quiz, v.slides].every(isList)
+}
+const isLessonView = (v: unknown): v is LessonView =>
+  isRecord(v) &&
+  typeof v.id === 'string' &&
+  typeof v.status === 'string' &&
+  typeof v.video_status === 'string' &&
+  isList(v.references) &&
+  isList(v.sources) &&
+  (v.lesson === null || isLesson(v.lesson))
+const isReply = (v: unknown): v is { reply: string } => isRecord(v) && typeof v.reply === 'string'
+const isCurriculum = (v: unknown): v is { subjects: CurriculumSubject[] } => isRecord(v) && isList(v.subjects)
+const isMcpResult = (v: unknown): v is { items: McpItem[] } => isRecord(v) && isList(v.items)
+const isAvatarSession = (v: unknown): v is AvatarSessionInfo => isRecord(v) && typeof v.mock === 'boolean'
 
 // サーバーの detail は日本語の文字列のことが多い。422 の検証エラー（配列）は、汎用の文言にする。
 async function errorMessage(response: Response): Promise<string> {
@@ -63,16 +112,16 @@ export interface LibraryVideoSet {
 }
 
 export const api = {
-  getCurriculum: () => request<{ subjects: CurriculumSubject[] }>('/api/curriculum'),
+  getCurriculum: () => request('/api/curriculum', { check: isCurriculum }),
 
-  getEnvironments: () => request<EnvironmentInfo[]>('/api/environments'),
+  getEnvironments: () => request('/api/environments', { check: isList<EnvironmentInfo> }),
 
   // 送るのは教材 DB の単元 ID だけ（自由入力の文章は送らない）
-  createLesson: (unitId: string, purpose: Purpose = 'lesson') =>
-    request<LessonView>('/api/lessons', { method: 'POST', body: JSON.stringify({ unit_id: unitId, purpose, env: environment }) }),
+  createLesson: (unitId: string, purpose: Purpose = 'lesson', signal?: AbortSignal) =>
+    request('/api/lessons', { check: isLessonView, signal, method: 'POST', body: JSON.stringify({ unit_id: unitId, purpose, env: environment }) }),
 
   // オリジナルの授業: 授業シナリオ（PDF・Markdown）を送る。サーバーは保存せず、授業を作ったら捨てる
-  createOriginalLesson: (file: File, media: Media, minutes?: number, purpose: Purpose = 'lesson', focus?: string) => {
+  createOriginalLesson: (file: File, media: Media, minutes?: number, purpose: Purpose = 'lesson', focus?: string, signal?: AbortSignal) => {
     const form = new FormData()
     form.append('file', file)
     form.append('media', media)
@@ -80,33 +129,35 @@ export const api = {
     form.append('env', environment)
     if (focus?.trim()) form.append('focus', focus.trim())
     if (minutes !== undefined) form.append('minutes', String(minutes))
-    return request<LessonView>('/api/original-lessons', { method: 'POST', body: form })
+    return request('/api/original-lessons', { check: isLessonView, timeoutMs: UPLOAD_TIMEOUT_MS, signal, method: 'POST', body: form })
   },
 
   // MCP 連携: 連携先の一覧 → 教材の検索 → 見つかった教材（結果の ID）から授業。教材の本文は送らない
-  getMcpConnectors: () => request<McpConnector[]>('/api/mcp/connectors'),
-  searchMcp: (connectorId: string, query: string) =>
-    request<{ items: McpItem[] }>('/api/mcp/search', {
+  getMcpConnectors: () => request('/api/mcp/connectors', { check: isList<McpConnector> }),
+  searchMcp: (connectorId: string, query: string, signal?: AbortSignal) =>
+    request('/api/mcp/search', {
+      check: isMcpResult,
+      signal,
       method: 'POST',
       body: JSON.stringify({ connector_id: connectorId, query }),
     }),
-  createMcpLesson: (itemId: string, media: Media, purpose: Purpose = 'lesson') =>
-    request<LessonView>('/api/mcp-lessons', { method: 'POST', body: JSON.stringify({ item_id: itemId, media, purpose, env: environment }) }),
+  createMcpLesson: (itemId: string, media: Media, purpose: Purpose = 'lesson', signal?: AbortSignal) =>
+    request('/api/mcp-lessons', { check: isLessonView, signal, method: 'POST', body: JSON.stringify({ item_id: itemId, media, purpose, env: environment }) }),
 
   // 間違いノート（このブラウザにだけ保存）の問題から、補強授業を作る。サーバーは保存せず、授業を作るためだけに使う
-  createNotebookLesson: (items: ReturnType<typeof toRequestItems>, media: Media = 'slides') =>
-    request<LessonView>('/api/notebook-lessons', { method: 'POST', body: JSON.stringify({ items, media, env: environment }) }),
+  createNotebookLesson: (items: ReturnType<typeof toRequestItems>, media: Media = 'slides', signal?: AbortSignal) =>
+    request('/api/notebook-lessons', { check: isLessonView, signal, method: 'POST', body: JSON.stringify({ items, media, env: environment }) }),
 
   // お気に入りの授業を見返す: 授業の内容を送って、できあがった授業として登録してもらう（サーバーは保存しない）
-  restoreSavedLesson: (body: ReturnType<typeof toRestoreBody>) =>
-    request<LessonView>('/api/saved-lessons', { method: 'POST', body: JSON.stringify(body) }),
+  restoreSavedLesson: (body: ReturnType<typeof toRestoreBody>, signal?: AbortSignal) =>
+    request('/api/saved-lessons', { check: isLessonView, signal, method: 'POST', body: JSON.stringify(body) }),
 
-  getLesson: (id: string) => request<LessonView>(`/api/lessons/${id}`),
+  getLesson: (id: string, signal?: AbortSignal) => request(`/api/lessons/${id}`, { check: isLessonView, signal }),
 
-  chat: (id: string, message: string, mode: AnswerMode = 'direct') =>
-    request<{ reply: string }>(`/api/lessons/${id}/chat`, { method: 'POST', body: JSON.stringify({ message, mode }) }),
+  chat: (id: string, message: string, mode: AnswerMode = 'direct', signal?: AbortSignal) =>
+    request(`/api/lessons/${id}/chat`, { check: isReply, timeoutMs: chatTimeoutMs(), signal, method: 'POST', body: JSON.stringify({ message, mode }) }),
 
-  avatarSession: () => request<AvatarSessionInfo>(`/api/avatar/session?env=${environment}`, { method: 'POST' }),
+  avatarSession: (signal?: AbortSignal) => request(`/api/avatar/session?env=${environment}`, { check: isAvatarSession, signal, method: 'POST' }),
 
   // ローカル環境の先生の顔画像（運営者が設定したものだけ。無ければ 404 で、画面はイラストの先生になる）
   portraitSrc: (): string => `${BASE}/api/avatar/portrait?runtime=${runtimeMode}`,
@@ -117,9 +168,11 @@ export const api = {
   speech: async (text: string, signal?: AbortSignal): Promise<Blob> => {
     const headers = new Headers({ 'Content-Type': 'application/json', 'X-Runtime-Mode': runtimeMode })
     if (accessCode) headers.set('X-Demo-Code', accessCode)
-    const response = await fetch(`${BASE}/api/speech`, { method: 'POST', headers, body: JSON.stringify({ text }), signal })
-    if (!response.ok) throw new ApiError(response.status, await errorMessage(response))
-    return response.blob()
+    return withApiErrors(async () => {
+      const response = await fetch(`${BASE}/api/speech`, { method: 'POST', headers, body: JSON.stringify({ text }), signal: withTimeout(SPEECH_TIMEOUT_MS, signal) })
+      if (!response.ok) throw new ApiError(response.status, await errorMessage(response))
+      return await response.blob()
+    })
   },
   clipSrc: (url: string): string | null => (url.startsWith('/api/clips/') ? `${BASE}${url}` : null),
 
@@ -130,7 +183,13 @@ export const api = {
     !view.video_url ? null : view.video_url.startsWith('blob:') ? view.video_url : `${BASE}${view.video_url}?runtime=${runtimeMode}`,
 
   // 保管庫の映像（お気に入りの映像を、本物の映像に差し替えるときに使う）
-  libraryVideos: (): Promise<LibraryVideoSet[]> => request<LibraryVideoSet[]>('/api/library/videos'),
+  libraryVideos: (): Promise<LibraryVideoSet[]> => request('/api/library/videos', { check: isList<LibraryVideoSet> }),
+  /** 映像の本体（お気に入りへの保存に使う） */
+  downloadVideo: async (url: string): Promise<Blob> => {
+    const response = await fetch(url, { signal: withTimeout(VIDEO_TIMEOUT_MS) })
+    if (!response.ok) throw new ApiError(response.status, '映像を取得できませんでした。')
+    return response.blob()
+  },
   libraryVideoUrl: (id: string, part: 1 | 2): string => `${BASE}/api/library/videos/${id}/${part}?runtime=${runtimeMode}`,
 
   // 資料の画像。バックエンドが返した /api/images/ 配下のパスだけを受け付ける（それ以外の URL は表示しない）

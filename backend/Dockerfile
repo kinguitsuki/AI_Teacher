@@ -19,10 +19,12 @@ COPY app ./app
 
 FROM python:3.14.9-slim
 WORKDIR /app
-# 非 root で動かす。動画キャッシュの書き込み先だけを許可する
-RUN useradd --system --uid 10001 app && mkdir -p /app/.cache && chown app /app/.cache
+# 非 root で動かす。書き込みを許すのは、キャッシュ（.cache）と、授業の保管庫（LIBRARY_DIR の既定の library）だけ
+RUN useradd --system --uid 10001 app && mkdir -p /app/.cache /app/library
 COPY --from=build /app /app
+RUN chown app /app/.cache /app/library
 USER app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 # `adk web` は起動しない。Cloud Run は PORT を渡す
-CMD ["sh", "-c", "exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
+# --no-proxy-headers: 転送ヘッダーを信じるかどうかは、アプリの TRUSTED_PROXIES だけで決める（uvicorn 側では書き換えない）
+CMD ["sh", "-c", "exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080} --no-proxy-headers"]

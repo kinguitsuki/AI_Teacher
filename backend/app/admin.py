@@ -11,8 +11,9 @@ from .curriculum import CurriculumStore, Unit
 from .guard import clean_text
 from .lesson_rules import LessonRejected, spoken_chunks
 from .lessons import VIDEO_KIND, LessonStore
-from .services.library import KINDS, Library
-from .services.speech import SpeechError
+from .services.library import KINDS, Library, SavedLesson
+from .services.speech import SpeechError, SpeechLimitError
+from .services.video import VideoGenerationError
 
 log = logging.getLogger("ai_teacher.admin")
 
@@ -76,25 +77,18 @@ class UnitAdmin:
         return True
 
     async def _run(self, unit: Unit, targets: list[str], force: bool, minutes: int | None = None) -> None:
+        """force なら、いまあるものを作り直す。古いものは、新しいものができてから置き換える（失敗したら、古いものが残る）。"""
         problems: list[str] = []
         try:
-            if force:
-                for kind in targets:
-                    self.delete(unit, kind)
-            saved = self.library.load_lesson(unit.id)
-            lesson = saved.lesson if saved else None
-            if lesson is None:  # 他の対象にも台本が要るので、無ければ作る
-                lesson = await self.store.build_unit_lesson(unit, minutes)
-            if "video" in targets and unit.media == "video":
-                parts = [1, 2] if lesson.video_prompt_2_en.strip() else [1]
-                missing = [p for p in parts if self.library.file(VIDEO_KIND[p], unit.id) is None]
-                results = await asyncio.gather(*(self.store.build_unit_video(unit, lesson, teacher=False, part=p) for p in missing))
-                problems += [f"映像: {r}" for r in results if r]
-            if "teacher_video" in targets and self.library.file("teacher_video", unit.id) is None:
-                if problem := await self.store.build_unit_video(unit, lesson, teacher=True):
-                    problems.append(f"先生の映像: {problem}")
+            async with self.store.unit_lock(unit.id):  # 授業の側が、同じ単元の台本・映像を同時に作らないように
+                saved = await self._build_lesson_and_video(unit, targets, force, minutes, problems)
+            if "teacher_video" in targets and (force or self.library.file("teacher_video", unit.id) is None):
+                try:
+                    self.library.put_video("teacher_video", unit.id, await self.store.render_teacher_video())
+                except VideoGenerationError as exc:
+                    problems.append(f"先生の映像: {exc}")
             if "speech" in targets:
-                if problem := await self._build_speech(unit, lesson):
+                if problem := await self._build_speech(unit, saved.lesson, force):
                     problems.append(f"音声: {problem}")
         except LessonRejected as exc:
             problems.append(f"台本: {exc}")
@@ -106,14 +100,48 @@ class UnitAdmin:
                 self._messages[unit.id] = " / ".join(problems)
             self._busy.discard(unit.id)
 
-    async def _build_speech(self, unit: Unit, lesson) -> str | None:
+    async def _build_lesson_and_video(self, unit: Unit, targets: list[str], force: bool, minutes: int | None, problems: list[str]) -> SavedLesson:
+        """台本と映像をそろえ、保管庫に入っている（入れた）台本を返す。unit_lock を取ってから呼ぶ。"""
+        old = self.library.load_lesson(unit.id)
+        current = old
+        if old is None or (force and "lesson" in targets):  # 他の対象にも台本が要るので、無ければ作る
+            current = await self.store.design_unit_lesson(unit, minutes)
+        assert current is not None
+        if "video" not in targets or unit.media != "video":
+            if current is not old:
+                self.library.save_lesson(unit.id, current)
+            return current
+
+        parts = [1, 2] if current.lesson.video_prompt_2_en.strip() else [1]
+        todo = [p for p in parts if force or self.library.file(VIDEO_KIND[p], unit.id) is None]
+        if old is None:
+            self.library.save_lesson(unit.id, current)  # 守るべき前の台本がないので、すぐ入れる
+        results = await self.store.render_unit_videos(current.lesson, todo) if todo else {}
+        failed = [r for r in results.values() if isinstance(r, VideoGenerationError)]
+        problems += [f"映像: {r}" for r in failed]
+        if force and failed and old is not None:
+            # 台本だけ・前半だけが新しくなると、台本と映像が食い違う。そろって作れるまで、前の組を残す
+            problems.append("前の台本と映像を、そのまま残しました。")
+            return old
+        for part, data in results.items():
+            if isinstance(data, bytes):
+                self.library.put_video(VIDEO_KIND[part], unit.id, data)
+        if force and 2 not in parts and not failed:
+            self.library.delete("video2", unit.id)  # 新しい台本には後半がない
+        if current is not old:
+            self.library.save_lesson(unit.id, current)
+        return current
+
+    async def _build_speech(self, unit: Unit, lesson, force: bool = False) -> str | None:
         if self.speech is None:
             return "音声合成は無効です。"
         for chunk in spoken_chunks(lesson, unit.media):
             for attempt in range(1, 5):
                 try:
-                    await self.speech.synthesize(clean_text(chunk))  # type: ignore[attr-defined]
+                    await self.speech.synthesize(clean_text(chunk), refresh=force)  # type: ignore[attr-defined]
                     break
+                except SpeechLimitError as exc:
+                    return str(exc)  # 待っても直らない
                 except SpeechError as exc:
                     if attempt == 4:
                         return str(exc)

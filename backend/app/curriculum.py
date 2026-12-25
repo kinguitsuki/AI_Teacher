@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS chunks (
     unit_id TEXT NOT NULL REFERENCES units(id),
     text TEXT NOT NULL,
     embedding TEXT,           -- JSON の数値配列。まだ埋め込んでいなければ NULL
+    embedding_model TEXT,     -- embedding を作ったモデル。違うモデルのベクトルとは比べられない
     image TEXT,               -- 資料の画像のファイル名（IMAGES_DIR 内）。なければ NULL
     image_alt TEXT
 );
@@ -62,6 +63,7 @@ _MIGRATIONS = [
     ("units", "media", "TEXT NOT NULL DEFAULT 'slides'"),
     ("chunks", "image", "TEXT"),
     ("chunks", "image_alt", "TEXT"),
+    ("chunks", "embedding_model", "TEXT"),
 ]
 
 
@@ -84,6 +86,7 @@ class Chunk:
     unit_title: str = ""
     image: str | None = None
     image_alt: str | None = None
+    embedding_model: str | None = None
 
 
 class SeedChunk(BaseModel):
@@ -108,7 +111,7 @@ class CurriculumStore:
     def __init__(self, path: str | Path) -> None:
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:  # sqlite3 の with は確定だけで、閉じない
             db.executescript(_SCHEMA)
             for table, column, ddl in _MIGRATIONS:
                 if column not in {row[1] for row in db.execute(f"PRAGMA table_info({table})")}:
@@ -178,20 +181,20 @@ class CurriculumStore:
     def chunks(self, subject: str) -> list[Chunk]:
         with closing(self._connect()) as db:
             rows = db.execute(
-                "SELECT c.id, c.unit_id, c.text, c.embedding, u.title, c.image, c.image_alt FROM chunks c "
+                "SELECT c.id, c.unit_id, c.text, c.embedding, u.title, c.image, c.image_alt, c.embedding_model FROM chunks c "
                 "JOIN units u ON u.id = c.unit_id WHERE u.subject = ? ORDER BY c.id",
                 (subject,),
             ).fetchall()
         return [
-            Chunk(i, unit_id, text, json.loads(emb) if emb else None, title, image, alt)
-            for i, unit_id, text, emb, title, image, alt in rows
+            Chunk(i, unit_id, text, json.loads(emb) if emb else None, title, image, alt, model)
+            for i, unit_id, text, emb, title, image, alt, model in rows
         ]
 
-    def save_embeddings(self, vectors: dict[int, list[float]]) -> None:
+    def save_embeddings(self, vectors: dict[int, list[float]], model: str) -> None:
         with closing(self._connect()) as db, db:
             db.executemany(
-                "UPDATE chunks SET embedding = ? WHERE id = ?",
-                [(json.dumps(v), chunk_id) for chunk_id, v in vectors.items()],
+                "UPDATE chunks SET embedding = ?, embedding_model = ? WHERE id = ?",
+                [(json.dumps(v), model, chunk_id) for chunk_id, v in vectors.items()],
             )
 
 
@@ -209,7 +212,7 @@ class GeminiEmbedder:
         from google import genai  # 遅延 import: モックモードでは使わない
 
         self._client = genai.Client(api_key=api_key)
-        self._model = model
+        self.model = model
         self._timeout = timeout
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
@@ -217,7 +220,7 @@ class GeminiEmbedder:
         for start in range(0, len(texts), self.BATCH):
             batch = texts[start : start + self.BATCH]
             response = await asyncio.wait_for(
-                self._client.aio.models.embed_content(model=self._model, contents=batch), self._timeout
+                self._client.aio.models.embed_content(model=self.model, contents=batch), self._timeout
             )
             vectors.extend(list(e.values) for e in response.embeddings or [])
         if len(vectors) != len(texts):
@@ -236,7 +239,7 @@ def _lexical_score(query: set[str], text: str) -> float:
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=True))  # 次元が違えば、別のモデルのベクトル
     norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
     return dot / norm if norm else 0.0
 
@@ -277,11 +280,13 @@ class Retriever:
 
     async def _semantic_scores(self, query: str, chunks: list[Chunk]) -> list[float]:
         assert self._embedder is not None
-        missing = [c for c in chunks if c.embedding is None]
+        model = getattr(self._embedder, "model", type(self._embedder).__name__)
+        # 別のモデル（または、モデル名を記録していなかった頃）のベクトルは、作り直す
+        missing = [c for c in chunks if c.embedding is None or c.embedding_model != model]
         if missing:  # 初めて検索するときに、まとめて埋め込んで保存する
             vectors = await self._embedder.embed([c.text for c in missing])
-            await asyncio.to_thread(self._store.save_embeddings, {c.id: v for c, v in zip(missing, vectors)})
-            computed = {c.id: v for c, v in zip(missing, vectors)}
-            chunks[:] = [replace(c, embedding=c.embedding or computed[c.id]) for c in chunks]
+            computed = {c.id: v for c, v in zip(missing, vectors, strict=True)}
+            await asyncio.to_thread(self._store.save_embeddings, computed, model)
+            chunks[:] = [replace(c, embedding=computed.get(c.id, c.embedding)) for c in chunks]
         (query_vector,) = await self._embedder.embed([query])
         return [_cosine(query_vector, c.embedding or []) for c in chunks]

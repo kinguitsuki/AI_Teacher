@@ -275,7 +275,7 @@ class AvatarSession(BaseModel):
 
 
 class AdminGenerateRequest(BaseModel):
-    """管理画面から、単元の台本・映像・先生の映像・音声を、事前に作る。force なら、いまあるものを消して作り直す。"""
+    """管理画面から、単元の台本・映像・先生の映像・音声を、事前に作る。force なら作り直し、できてから、いまあるものと置き換える（失敗したら、いまあるものが残る）。"""
 
     targets: list[Literal["lesson", "video", "teacher_video", "speech"]] = Field(min_length=1, max_length=4)
     force: bool = False

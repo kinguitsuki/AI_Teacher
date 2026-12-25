@@ -1,6 +1,8 @@
+🌐 [English](README.en.md) | **日本語**
+
 # AI 先生
 
-> English overview: [README.en.md](README.en.md) ・ 図: [アーキテクチャ](docs/architecture.md) ・ 研究的な根拠: [学習科学](docs/learning-science.md)
+> 図: [アーキテクチャ](docs/architecture.md) ・ 研究的な根拠: [学習科学](docs/learning-science.md)
 
 本番環境の準備は [デプロイ前の手順書](docs/production-preparation.md) を参照してください。
 
@@ -69,7 +71,7 @@ AI に答えだけ聞いて、自分で考えない子が増えている。か�
 単元の選択画面の「**単元テストを受ける**」から、授業なしで単元の確認テスト（8 問）に挑戦できる。要点の見直し（スライド 2 枚以内）のあと、テストが自動で開く。問題は教材 DB を根拠に、易しい順から並べ、「なぜ・どう使うか」を考える問題を半分以上にする。映像は作らない（費用がかからない）。
 
 - API は `POST /api/lessons` の `purpose=unit_test`（`lesson` / `unit_test`）。
-- 成績は、単元ごとに「前回・最高」をこのブラウザの localStorage に残す（サーバーには保存しない）。選択画面のボタンの横と、ホームの「学習の記録」に出る。
+- 成績は、単元ごとに「前回・最高」をこのブラウザの localStorage に残す（サーバーには保存しない）。テストの内容も、サーバーのディスクには保管しない（ローカルAIの授業のキャッシュ `.cache/local-lessons` と、本物のモードの保管庫に入れるのは、通常の授業だけ）。ただし、本物のモードで合成した読み上げの音声は、音声のキャッシュ（`TTS_CACHE_DIR`）に残る。選択画面のボタンの横と、ホームの「学習の記録」に出る。
 - 間違えた問題は間違いノートに入り、補強授業 → 再テストにつながる（下の「間違いノート」）。
 
 ### 大学体験（論文を読んで、大学の学びを体験する）
@@ -175,7 +177,7 @@ AI に答えだけ聞いて、自分で考えない子が増えている。か�
 | 項目 | 内容 |
 |---|---|
 | 保存先 | SQLite（`CURRICULUM_DB_PATH`、既定 `.cache/curriculum.sqlite3`）。`units`（単元）と `chunks`（教材の断片＋埋め込み）の 2 表 |
-| 初期データ | 同梱の [backend/app/assets/curriculum.json](backend/app/assets/curriculum.json)（6 教科・51 単元・161 断片のサンプル。国語 8・数学 9・理科 9・社会 10・英語 8・大学体験 7。各教科に高校生向けの難しめの単元がある）。**DB が空のときだけ**全部を投入し、すでに DB があるときは、同梱の教材のうち**足りない単元だけ**を起動時に足す（既にある単元は触らない。`CURRICULUM_SEED_FILE` を指定したときは足さない）。`CURRICULUM_SEED_FILE` で自前の JSON も指定できる（形は同ファイルと同じ。投入前に検証する） |
+| 初期データ | 同梱の [backend/app/assets/curriculum.json](backend/app/assets/curriculum.json)（6 教科・51 単元・161 断片のサンプル。国語 8・数学 9・理科 9・社会 10・英語 8・大学体験 7。各教科に高校生向けの難しめの単元がある）。**DB が空のときだけ**全部を投入し、すでに DB があるときは、同梱の教材のうち**足りない単元だけ**を起動時に足す（既にある単元は触らない。`CURRICULUM_SEED_PATH` を指定したときは足さない）。`CURRICULUM_SEED_PATH` で自前の JSON も指定できる（形は同ファイルと同じ。投入前に検証する） |
 | 検索 | 選んだ単元の題名と要約をクエリにし、**同じ教科**の断片から上位 4 件（選んだ単元の断片を少し優先） |
 | 本物のモード | Gemini の埋め込み（`EMBEDDING_MODEL`、既定 `gemini-embedding-001`）。断片の埋め込みは初回に作って DB へ保存する。失敗しても文字の重なり検索に切り替わり、授業づくりは止まらない |
 | モック | 文字の重なり（2 文字の並び）で検索。キーなしでも「教材を検索 → 授業に反映」の流れが動く |
@@ -185,7 +187,8 @@ AI に答えだけ聞いて、自分で考えない子が増えている。か�
 | 透明性 | 授業ノートに「この授業は、教材『○○』をもとに作りました」と出す |
 
 DB は `CurriculumStore` の公開メソッド（`units` / `unit` / `chunks` / `save_embeddings` / `seed_if_empty`）だけを使っている。
-Cloud SQL や Firestore、ベクトル DB へ移すときは、同じメソッドを持つクラスに差し替える。
+Cloud SQL や Firestore、ベクトル DB へ移すときは、同じメソッドを持つクラスに差し替える。`save_embeddings(vectors, model)` は、埋め込みを作ったモデル名も受け取って保存し、`chunks` はそれを `embedding_model` として返す（違うモデルのベクトルどうしを比べないため）。
+モデル名の記録がない以前の DB は、本物のモードで次に検索したときに、**教科ごとに 1 回だけ**埋め込みを作り直す（Gemini の API を呼ぶ）。`EMBEDDING_MODEL` を変えたときも同じ。
 
 HeyGen は **FULL mode の「制限モード」**（context を指定しない）で使う。内蔵 LLM は勝手に応答せず、
 生徒の声の文字起こし（`user.transcription`）だけが届く。それを ADK エージェントへ渡し、答えを `repeat()` で話させる。
@@ -255,6 +258,7 @@ docker compose down              # 停止して片付ける
 - 画面は `127.0.0.1` のみに公開する。バックエンドはポートを公開せず、nginx 経由でだけ到達できる。
 - 両コンテナとも、非 root・読み取り専用ファイルシステム・全権限の剥奪・権限昇格の禁止で動く。
 - ホストの環境変数（API キーなど）はコンテナへ渡らない。`docker-compose.yml` に書いたものだけが渡る。
+- nginx は、`X-Forwarded-For` を自分から見た接続元で上書きして、バックエンドへ渡す。バックエンドがそれを使うのは、`TRUSTED_PROXIES` に nginx の IP / CIDR を書いたときだけ（既定は空で、全員が 1 つのレート制限の枠を共有する）。`docker-compose.yml` では、ホストの環境変数 `TRUSTED_PROXIES` で渡せる。`docker-compose.real.yml` を重ねるときは、`backend/.env` に書く。
 - **TLS を検査するソフト（Norton など）がある PC では、ビルドが `UnknownIssuer` で失敗する。** 検証は無効にせず、
   そのルート証明書をビルド時だけ信頼させる（最終イメージには入らない）:
 
@@ -275,16 +279,26 @@ docker compose up -d --build
 | `GOOGLE_API_KEY` | モックが外れ、Gemini が授業を作り、Omni が映像を生成する |
 | `HEYGEN_API_KEY` | アバターが使える。既定は**サンドボックス**（クレジット消費なし・固定 1 体・約 1 分で切断） |
 | `HEYGEN_SANDBOX=false` + `HEYGEN_AVATAR_ID` | 本番アバター。**無料プランは月 10 クレジット（FULL mode で約 5 分）** |
-| `DEMO_ACCESS_CODE` | 高コストな API にアクセスコードを要求する（公開デモでは必須に近い） |
+| `DEMO_ACCESS_CODE` | 高コストな API にアクセスコードを要求する。**本物のモードで `ALLOWED_HOSTS` に localhost 以外があるときは必須**（無いと起動しない）。localhost だけなら、警告を出して起動する。間違いが 1 分に 10 回（接続元ごと。`ACCESS_CODE_FAILURES_PER_MINUTE`）に達すると、正しいコードでも 429 を返す |
+| `ALLOW_OPEN_ACCESS=true` | 上の例外。アクセスコードなしの公開を許す（既定 `false`）。前段の認証などで、利用者を絞っているときだけ使う |
+| `TRUSTED_PROXIES` | `X-Forwarded-For` を信じるプロキシの IP / CIDR（カンマ区切り）。既定は空で、転送ヘッダーを無視する。nginx などの背後で空のままだと、**全員が 1 つのレート制限の枠を共有する**（[設定のしかた](docs/production-preparation.md)） |
+| `RATE_LIMIT_PER_MINUTE` | 接続元ごとの、1 分あたりのリクエスト数（既定 30。`docker-compose.real.yml` では 600） |
+| `MAX_VIDEOS_PER_DAY` | 動画の生成（Omni）の 1 日の上限（既定 20） |
+| `MAX_CHATS_PER_DAY` | 会話（Gemini）の 1 日の上限（既定 1000） |
+| `MAX_SPEECH_PER_DAY` | 音声合成の 1 日の上限（既定 2000。保管済みの音声の再生は数えない） |
+| `MAX_CHAT_TURNS` | 1 つの授業の会話で、モデルに渡す・メモリに残す往復数（既定 10。古いものから捨てる） |
+| `MAX_STORED_LESSONS` / `MAX_RESTORED_LESSONS` | メモリに置く授業の数（既定 各 200）。後者は、お気に入りから見返す授業の枠で、別に数える |
 
-> Veo 3.1 は 2026-10-22 に停止された。動画生成は後継の `gemini-omni-1.1-flash` を使う。
+1 日の上限はプロセス内で数えるので、**再起動すると 0 に戻る**。授業の設計（Gemini）と HeyGen の接続には、1 日の上限が無い。課金元の側でも、上限を設定する。
+
+> Veo 3.1 は 2026-10-22 に停止された。動画生成は後継の `gemini-omni-1.2-flash` を使う。
 > Omni は英語が完全対応で他言語は未評価のため、動画プロンプトは必ず英語で書く設計にしている。
 
 ## テスト
 
 ```powershell
-cd backend;  .venv\Scripts\python.exe -m pytest      # 180 件
-cd frontend; npm test; npm run build                 # 80 件 + 型チェック + ビルド
+cd backend;  .venv\Scripts\python.exe -m pytest      # 251 件
+cd frontend; npm test; npm run build                 # 127 件 + 型チェック + ビルド
 ```
 
 ## 検証済みのことと、未検証のこと
@@ -295,7 +309,7 @@ cd frontend; npm test; npm run build                 # 80 件 + 型チェック 
 | ADK の配線（Workflow・状態・構造化出力）を偽モデルで | 検証済み |
 | セキュリティ設計（Host 偽装・CORS・アクセスコード・レート制限・入力検証・エラー漏洩） | テストで固定 |
 | 依存関係の脆弱性（OSV で 158 件を照合、`npm audit`） | 検証済み。残る既知 1 件は `docs/security-baseline.md` 参照 |
-| Docker イメージ（非 root・pytest なし・起動・Host 拒否） | 検証済み。Cloud Run へのデプロイは未実施 |
+| Docker イメージ（非 root・pytest なし・起動・Host 拒否） | **再検証が必要（未実施）**。以前の版では検証済みだったが、その後 `backend/Dockerfile` を変更した（2026-12-25 時点）。Cloud Run へのデプロイも未実施 |
 | **本物の Gemini / ADK の検索グラウンディングと出力品質** | **未検証**（API キーが必要） |
 | **Gemini 埋め込みでの検索**（`embed_content` の呼び出し・モデル名） | **未検証**（API キーが必要。偽の埋め込みでの流れ・保存・失敗時の代替はテスト済み） |
 | **Gemini による PDF のシナリオの読み取り**（表形式の学習指導案を読み取れるか・授業の質・シナリオへの忠実さ） | **未検証**（API キーが必要。添付が Gemini へ渡ること、`<scenario>` の包み方、セッションが消えることは、偽モデルでテスト済み） |

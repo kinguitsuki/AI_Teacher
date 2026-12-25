@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, api, setAccessCode, setEnvironment, setRuntimeMode } from './api'
+import { api, setAccessCode, setEnvironment, setRuntimeMode } from './api'
 import { AskBar, type MicState } from './components/AskBar'
 import { AdminPanel } from './components/AdminPanel'
 import { SettingsDialog } from './components/SettingsDialog'
 import type { StartRequest } from './components/CurriculumPicker'
 import { useSpeechInput } from './hooks/useSpeechInput'
 import { loadSettings, saveSettings, type Settings } from './settings'
-import { DialoguePanel, type ChatMessage } from './components/DialoguePanel'
+import { DialoguePanel } from './components/DialoguePanel'
 import { LessonNotes } from './components/LessonNotes'
 import { LessonStage } from './components/LessonStage'
 import { QuizDialog } from './components/QuizDialog'
@@ -21,23 +21,13 @@ import { applyResults, loadNotebook, saveNotebook, toQuizItems, toRequestItems, 
 import type { LibraryVideoSet } from './api'
 import { SavedLimitError, VIDEO_MAX_BYTES, browserStore, saveLesson, toRestoreBody, type SavedLesson, type SavedStore } from './savedLessons'
 import { loadHistory, recordScore, saveHistory, type UnitHistory } from './testHistory'
-import { useAvatar } from './hooks/useAvatar'
+import { errorText, useLessonFlow } from './hooks/useLessonFlow'
 import { useLessonPolling } from './hooks/useLessonPolling'
-import { initialFlowState, step, type FlowEvent, type FlowState } from './lessonFlow'
-import type { AnswerMode, Clip, EnvId, LessonView, QuizItem, Slide } from './types'
-
-const clipSrcFor = (clip: Clip | undefined): string | null => (clip ? api.clipSrc(clip.url) : null)
-
-const errorText = (error: unknown) =>
-  error instanceof ApiError ? error.message : '通信に失敗しました。もう一度お試しください。'
+import { withoutVideo } from './lessonFlow'
+import type { EnvId, LessonView, QuizItem } from './types'
 
 export default function App() {
-  const [flow, setFlow] = useState<FlowState>(initialFlowState)
   const [view, setView] = useState<LessonView | null>(null)
-  const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [caption, setCaption] = useState<string | null>(null)
-  const [chatBusy, setChatBusy] = useState(false)
-  const [, setTeacherSpeaking] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [quizOpen, setQuizOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
@@ -47,17 +37,13 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [adminOpen, setAdminOpen] = useState(false)
   const [runtime, setRuntime] = useState<'demo' | 'production'>('demo')
-  const [lastReply, setLastReply] = useState<string | null>(null) // 先生の最新の返答（質問欄の上に出す）
-  const [slideIndex, setSlideIndex] = useState(-1) // 資料の授業で、いま出しているスライド（-1 は、はじめの画面）
   const [error, setError] = useState<string | null>(null)
-  const [clipSrc, setClipSrc] = useState<string | null>(null) // ローカル環境で、いま再生する先生の動画
   // 間違いノート（このブラウザにだけ保存）。補強授業のあとの再テストは、ノートの問題そのもの（retest）を出す
   const [notebook, setNotebook] = useState<NotebookEntry[]>(() => loadNotebook())
   const notebookRef = useRef(notebook)
   const [retest, setRetest] = useState<QuizItem[] | null>(null)
-  // 単元テストの成績（このブラウザにだけ保存）。currentUnit は、いま受けている単元テストの単元 ID
+  // 単元テストの成績（このブラウザにだけ保存）
   const [unitHistory, setUnitHistory] = useState<UnitHistory>(() => loadHistory())
-  const currentUnit = useRef<string | null>(null)
   const updateNotebook = (next: NotebookEntry[]) => {
     notebookRef.current = next
     setNotebook(next)
@@ -124,157 +110,14 @@ export default function App() {
     saveEnv(next)
   }, [])
 
-  const flowRef = useRef<FlowState>(initialFlowState)
-  const lessonId = useRef<string | null>(null)
-  const chatBusyRef = useRef(false)
-  const speakingCountRef = useRef(0)
-
-  // useAvatar は「生徒の声」を受け取る関数を要求し、その関数は avatar を使う。循環を ref で解く
-  const avatarRef = useRef<ReturnType<typeof useAvatar> | null>(null)
-  // 事前に作った先生の動画（台詞 → 動画）。再生が終わる（または止められる）と、clipDone が呼ばれる
-  const clipsRef = useRef<Map<string, Clip>>(new Map())
-  const clipDone = useRef<(() => void) | null>(null)
-
-  // 先生が話す。会話の履歴に残し、話している間は字幕（1 文ずつ）を出す
-  const speak = useCallback((text: string): Promise<void> => {
-    setMessages((m) => [...m, { role: 'teacher', text }])
-    speakingCountRef.current += 1
-    setTeacherSpeaking(true)
-    const finished = () => {
-      speakingCountRef.current = Math.max(0, speakingCountRef.current - 1)
-      if (speakingCountRef.current === 0) setTeacherSpeaking(false)
-    }
-    const src = envRef.current === 'local' ? clipSrcFor(clipsRef.current.get(text)) : null
-    if (src) {
-      // 口の同期つきの動画で話す。動画のあいだ、字幕は台詞をそのまま出す
-      setCaption(text)
-      return new Promise<void>((resolve) => {
-        clipDone.current = resolve
-        setClipSrc(src)
-      }).finally(() => {
-        clipDone.current = null
-        setClipSrc(null)
-        setCaption(null)
-      }).finally(finished)
-    }
-    const avatar = avatarRef.current
-    return (avatar ? avatar.say(text, setCaption) : Promise.resolve())
-      .finally(() => setCaption(null))
-      .finally(finished)
-  }, [])
-
-  // 資料（スライド）の授業: 先生が 1 枚ずつ説明し、説明に合わせて画面のスライドが切り替わる。
-  // 生徒が話しかけたり「話を止める」を押したりしたら、そこで説明をやめる（token で見分ける）。
-  const narrationToken = useRef(0)
-  const stopTalking = useCallback(() => {
-    narrationToken.current += 1
-    clipDone.current?.() // 動画で話している途中なら、そこで止める
-    avatarRef.current?.interrupt()
-  }, [])
-  const narrateSlides = useCallback(
-    async (slides: Slide[]) => {
-      const token = ++narrationToken.current
-      for (let i = 0; i < slides.length; i++) {
-        if (narrationToken.current !== token) break
-        setSlideIndex(i)
-        await speak(slides[i].narration)
-      }
-    },
-    [speak],
-  )
-
-  // 授業のはじめのあいさつ。声は授業と同じ音声合成で「こんにちは」と話す。
-  // 映像の単元（本物のモード）では、先生の映像（LessonStage）が、声が話している間だけ動く。動画をもう 1 つ重ねない。
-  // それ以外は、事前に作った先生の動画を、声が話している間だけ流す（声が終わったら、動画も止める）
-  const greetedLesson = useRef<string | null>(null)
-  const talkAvailable = useRef(false) // 先生の映像（単元用）を、LessonStage が出せるか
-  const greet = useCallback((lessonId?: string): Promise<void> => {
-    setCaption('こんにちは！')
-    setTeacherSpeaking(true)
-    const useClip = !talkAvailable.current
-    if (useClip) setClipSrc(api.teacherVideoSrc(lessonId))
-    const voice = (avatarRef.current?.say('こんにちは。') ?? Promise.resolve()).catch(() => undefined)
-    return voice.finally(() => {
-      if (useClip) setClipSrc(null)
-      setCaption(null)
-      setTeacherSpeaking(false)
-    })
-  }, [])
-
-  // 先生の話の途中で質問されたとき、その返答を話し終えるまでの Promise（なければ null）
-  const qaPending = useRef<Promise<void> | null>(null)
-
-  // 授業の進行: 状態機械に出来事を渡し、「話すべき文言」が返ったら先生に話させる。
-  // 話し終えたら speechEnded を送り、次の段階（映像への切り替え・解説・質問タイム）へ進める。
-  const send = useCallback(
-    (event: FlowEvent) => {
-      const result = step(flowRef.current, event)
-      flowRef.current = result.state
-      setFlow(result.state)
-      if (!result.say) return
-      const slides = result.state.view?.lesson?.slides ?? []
-      const useSlides = result.explain && result.state.view?.media === 'slides' && slides.length > 0
-      // 生徒が割り込んで質問したときは、先生の返答を話し終えてから次の段階へ進む（返答に次の台詞が重ならない）
-      const say = result.say
-      const talk = () => (useSlides ? narrateSlides(slides) : speak(say))
-      const id = lessonId.current
-      const firstSpeech = id !== null && greetedLesson.current !== id
-      if (firstSpeech) greetedLesson.current = id
-      void (firstSpeech ? greet(id ?? undefined).then(talk) : talk())
-        .then(() => qaPending.current)
-        .then(() => send({ type: 'speechEnded' }))
-    },
-    [speak, narrateSlides, greet],
-  )
-
-  // 先生の答え方: 既定は「まず自分で考える」（答えをもらうだけにならないように）。「答えを教えて」でいつでも教えてもらえる
-  const [answerMode, setAnswerMode] = useState<AnswerMode>('think')
-  const answerModeRef = useRef<AnswerMode>('think')
-  const chooseAnswerMode = (mode: AnswerMode) => {
-    answerModeRef.current = mode
-    setAnswerMode(mode)
-  }
-
-  const askTeacher = useCallback(
-    async (raw: string, mode?: AnswerMode) => {
-      const message = raw.trim().slice(0, 500)
-      const id = lessonId.current
-      if (!id || !message || chatBusyRef.current || ['watching', 'quiz'].includes(flowRef.current.phase) || !flowRef.current.view?.lesson) return
-
-      // 先生が話している途中でも質問できる。話を止めて、質問に答える
-      let release = () => {}
-      if (speakingCountRef.current > 0 || avatarRef.current?.speaking) {
-        qaPending.current = new Promise<void>((resolve) => (release = resolve))
-        stopTalking()
-      }
-
-      chatBusyRef.current = true
-      setChatBusy(true)
-      setMessages((m) => [...m, { role: 'student', text: message }])
-      try {
-        setLastReply(null)
-        const { reply } = await api.chat(id, message, mode ?? answerModeRef.current)
-        setLastReply(reply)
-        void speak(reply).finally(release)
-      } catch (e) {
-        release()
-        setMessages((m) => [...m, { role: 'teacher', text: errorText(e) }])
-        setLastReply(errorText(e))
-      } finally {
-        chatBusyRef.current = false
-        setChatBusy(false)
-      }
-    },
-    [speak, stopTalking],
-  )
-
-  const avatar = useAvatar(askTeacher, env, runtime)
-  avatarRef.current = avatar
-  talkAvailable.current = runtime === 'production' && env !== 'local' && !!view?.id
+  // 授業の進行（先生の発話・質問・映像の見直し）。授業ごとのセッションも、ここが持つ
+  const lessonFlow = useLessonFlow(env, runtime)
+  const { avatar, flow, messages, caption, chatBusy, lastReply, setLastReply, slideIndex, setSlideIndex, clipSrc, replaying, send, askTeacher, stopTalking } = lessonFlow
 
   // 声での質問。HeyGen に接続しているときは、アバターのマイク（常時）を使う。それ以外は、ブラウザの音声認識
   const speech = useSpeechInput(
     useCallback((text: string) => void askTeacher(text), [askTeacher]),
+    lessonFlow.pauseToListen, // 先生の声を拾わないよう、話を止めてから聞き始める
   )
   const mic: MicState | null =
     avatar.mode === 'heygen'
@@ -285,7 +128,6 @@ export default function App() {
 
   const onSnapshot = useCallback(
     (latest: LessonView) => {
-      clipsRef.current = new Map((latest.clips ?? []).map((c) => [c.text, c]))
       // 保存してあった映像があれば、サーバーの映像の代わりにそれを使う（サーバーは映像を作り直さない）
       const patched = localVideo.current
         ? { ...latest, video_status: 'ready' as const, video_url: localVideo.current, video2_url: localVideo2.current }
@@ -295,13 +137,22 @@ export default function App() {
     },
     [send],
   )
-  const onPollError = useCallback((e: unknown) => setError(errorText(e)), [])
+  // 状況を取れなくなったら、待ち続けない。台本ができていれば映像なしで進め、なければ失敗の画面にする
+  const onPollError = useCallback(
+    (e: unknown) => {
+      setError(errorText(e))
+      setView((v) => v && withoutVideo(v))
+      send({ type: 'pollFailed' })
+    },
+    [send],
+  )
   const poll = useLessonPolling(onSnapshot, onPollError)
 
   const resetLesson = () => {
     poll.stop()
-    stopTalking()
-    lessonId.current = null
+    speech.stop()
+    lessonFlow.end() // 通信の中断・発話の停止・アバターの切断
+    setSubmitting(false)
     setRetest(null)
     if (localVideo.current) URL.revokeObjectURL(localVideo.current)
     if (localVideo2.current) URL.revokeObjectURL(localVideo2.current)
@@ -309,14 +160,9 @@ export default function App() {
     localVideo2.current = null
     setFavoriteKey(null)
     setView(null)
-    setSlideIndex(-1)
-    setLastReply(null)
-    setMessages([])
-    setCaption(null)
     setQuizOpen(false)
     setChatOpen(false)
     setSeenCount(0)
-    send({ type: 'reset' })
   }
 
   // 会話パネルを開いている間は、新しいメッセージも「見た」ことにする
@@ -329,7 +175,8 @@ export default function App() {
   const startLesson = async (request: StartRequest) => {
     setError(null)
     resetLesson()
-    send({ type: 'start' })
+    const session = lessonFlow.begin()
+    const { signal } = session
     setSubmitting(true)
     void avatar.connect() // 未接続ならここで接続する（授業の設計と並行して進める）
     if ('notebook' in request) setRetest(toQuizItems(request.notebook)) // 授業のあとの再テストに使う（resetLesson のあとに置く）
@@ -337,30 +184,32 @@ export default function App() {
       let created: LessonView
       if ('saved' in request) {
         // お気に入りの授業を見返す: 内容をサーバーへ登録し直す。映像は、このブラウザに保存してあるものを再生する
-        created = await api.restoreSavedLesson(toRestoreBody(request.saved, envRef.current))
+        created = await api.restoreSavedLesson(toRestoreBody(request.saved, envRef.current), signal)
+        if (session.ended) return
         if (request.saved.video) localVideo.current = URL.createObjectURL(request.saved.video)
         if (request.saved.video && request.saved.video2) localVideo2.current = URL.createObjectURL(request.saved.video2)
         setFavoriteKey(request.saved.id)
       } else if ('notebook' in request) {
-        created = await api.createNotebookLesson(toRequestItems(request.notebook), request.media)
+        created = await api.createNotebookLesson(toRequestItems(request.notebook), request.media, signal)
       } else if ('unitId' in request) {
-        created = await api.createLesson(request.unitId, request.purpose ?? 'lesson')
-        currentUnit.current = request.purpose === 'unit_test' ? request.unitId : null
+        created = await api.createLesson(request.unitId, request.purpose ?? 'lesson', signal)
+        session.unitTestId = request.purpose === 'unit_test' ? request.unitId : null
       } else if ('mcp' in request) {
-        created = await api.createMcpLesson(request.mcp.itemId, request.mcp.media, request.mcp.purpose)
+        created = await api.createMcpLesson(request.mcp.itemId, request.mcp.media, request.mcp.purpose, signal)
       } else {
-        created = await api.createOriginalLesson(request.original.file, request.original.media, request.original.minutes, request.original.purpose, request.original.focus)
+        created = await api.createOriginalLesson(request.original.file, request.original.media, request.original.minutes, request.original.purpose, request.original.focus, signal)
       }
-      lessonId.current = created.id
+      if (session.ended) return // 作成を待つ間に退出した。サーバーの授業は残るが、画面とポーリングは始めない
+      session.id = created.id
       setView(created)
       if (created.status !== 'planning') onSnapshot(created) // 保存済みの授業は、すぐ完成で返る。「考えています」の画面を挟まない
       poll.start(created.id)
     } catch (e) {
+      if (session.ended) return
+      resetLesson()
       setError(errorText(e))
-      setRetest(null)
-      send({ type: 'reset' })
     } finally {
-      setSubmitting(false)
+      if (!session.ended) setSubmitting(false) // 退出したあとなら、次の授業の「準備中」を消さない
     }
   }
 
@@ -380,17 +229,9 @@ export default function App() {
           store,
           favoriteId,
           view,
-          async () => {
-            const response = await fetch(src ?? '')
-            if (!response.ok) throw new Error('video')
-            return response.blob()
-          },
+          () => api.downloadVideo(src ?? ''),
           Date.now(),
-          async () => {
-            const response = await fetch(src2 ?? '')
-            if (!response.ok) throw new Error('video2')
-            return response.blob()
-          },
+          () => api.downloadVideo(src2 ?? ''),
         )
       }
       await refreshSaved()
@@ -405,9 +246,7 @@ export default function App() {
     const store = getSavedStore()
     if (!store) throw new Error('store')
     const get = async (part: 1 | 2) => {
-      const response = await fetch(api.libraryVideoUrl(set.id, part))
-      if (!response.ok) throw new Error('video')
-      const blob = await response.blob()
+      const blob = await api.downloadVideo(api.libraryVideoUrl(set.id, part))
       if (blob.size === 0 || blob.size > VIDEO_MAX_BYTES) throw new Error('size')
       return blob
     }
@@ -428,18 +267,23 @@ export default function App() {
   // クイズを解き終えたら、結果をノートに反映する（間違い → 加える / 正解 → ノートにあれば外す）
   const onQuizFinish = (score: number, total: number, answers: (number | null)[]) => {
     send({ type: 'quizFinished', score, total })
-    if (view?.purpose === 'unit_test' && currentUnit.current) {
-      const next = recordScore(unitHistory, currentUnit.current, score, total, Date.now())
+    const unitId = lessonFlow.sessionRef.current?.unitTestId
+    if (view?.purpose === 'unit_test' && unitId) {
+      const next = recordScore(unitHistory, unitId, score, total, Date.now())
       setUnitHistory(next)
       saveHistory(next)
     }
     updateNotebook(applyResults(notebookRef.current, view?.lesson?.title ?? view?.topic ?? '', quizItems, answers, Date.now()))
   }
 
+  // 単元テスト: 要点の確認が終わったら、テストを自動で開く。自分で開いたときも含めて、授業ごとに 1 回だけ（閉じたあとに開き直さない）
+  const autoQuizFor = useRef<string | null>(null)
   const openQuiz = () => {
+    autoQuizFor.current = view?.id ?? null
     stopTalking() // 話している途中なら止める
     setQuizOpen(true)
     send({ type: 'openQuiz' })
+    lessonFlow.endReplay() // 映像を見直している途中なら、閉じる
   }
   const closeQuiz = () => {
     setQuizOpen(false)
@@ -449,19 +293,16 @@ export default function App() {
   const lesson = view?.lesson ?? null
   const quizItems = retest ?? lesson?.quiz ?? []
   const canQuiz = quizItems.length > 0 && ['explaining', 'qa', 'finished'].includes(flow.phase)
-  // 単元テスト: 要点の確認が終わったら、テストを自動で開く（閉じたあとに開き直さないよう、授業ごとに 1 回だけ）
-  const autoQuizFor = useRef<string | null>(null)
   useEffect(() => {
     if (view?.purpose !== 'unit_test' || flow.phase !== 'qa' || flow.quizCompleted || quizOpen || !canQuiz) return
     if (autoQuizFor.current === view.id) return
-    autoQuizFor.current = view.id
     openQuiz()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- フェーズが qa になった瞬間だけ判断したい
   }, [flow.phase])
   const videoPreparing = !!lesson && (view?.video_status === 'pending' || view?.video_status === 'generating')
   const askBlockedReason = quizOpen
     ? 'クイズを閉じると会話できます'
-    : flow.phase === 'watching'
+    : flow.phase === 'watching' || replaying
       ? '映像が終わると会話できます'
       : null
 
@@ -547,6 +388,9 @@ export default function App() {
             slideIndex={slideIndex}
             onSlideIndex={setSlideIndex}
             onVideoEnded={() => send({ type: 'videoEnded' })}
+            replaying={replaying}
+            onReplay={lessonFlow.startReplay}
+            onReplayEnd={lessonFlow.endReplay}
             onOpenQuiz={openQuiz}
             onStop={stopTalking}
             onExit={resetLesson}
@@ -555,7 +399,7 @@ export default function App() {
             env={env}
             talkSrc={runtime === 'production' && env !== 'local' && view?.id ? api.teacherVideoSrc(view.id) : null}
             clipSrc={clipSrc}
-            onClipEnded={() => clipDone.current?.()}
+            onClipEnded={lessonFlow.endClip}
             favorite={
               view?.status === 'ready' && getSavedStore()
                 ? { saved: saved.some((s) => s.id === favoriteId), busy: favoriteBusy, onToggle: () => void toggleFavorite() }
@@ -572,8 +416,8 @@ export default function App() {
             unread={unread}
             historyOpen={chatOpen}
             mic={mic}
-            answerMode={answerMode}
-            onAnswerMode={chooseAnswerMode}
+            answerMode={lessonFlow.answerMode}
+            onAnswerMode={lessonFlow.setAnswerMode}
             onReveal={() => void askTeacher('答えを教えてください', 'direct')}
             onSend={(text) => void askTeacher(text)}
             onDismissReply={() => {

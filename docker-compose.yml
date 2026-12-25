@@ -17,6 +17,9 @@ services:
       ALLOWED_HOSTS: "localhost,127.0.0.1"
       LOCAL_LLM_BASE_URL: "http://host.docker.internal:11434/v1"
       TEACHER_PHOTO_PATH: "/app/demo-assets/teacher.jpg"
+      # X-Forwarded-For を信じる相手（nginx）の IP か CIDR。ホストの環境変数で渡す。空なら信じない（全員が 1 つのレート制限の枠を共有する）。
+      # 決め方は docs/production-preparation.md
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-}"
     volumes:
       - ./backend/demo-assets:/app/demo-assets:ro
     # ポートは公開しない。フロントエンド（nginx）経由でだけ到達できる

@@ -121,7 +121,7 @@ def _client(handler) -> OpenAiCompatClient:
 @sync
 async def test_planner_parses_the_model_json_and_sends_a_schema(two_env_client):
     sent = {}
-    lesson = (await MockLessonPlanner().plan(lesson_id="x", topic="三平方の定理", grade="中学生", media="slides"))[0]
+    lesson = (await MockLessonPlanner().plan(lesson_id="x", topic="三平方の定理", grade="中学生", materials=["教材"], media="slides"))[0]
 
     def handler(request: httpx.Request) -> httpx.Response:
         sent.update(json.loads(request.content))
@@ -137,7 +137,7 @@ async def test_planner_parses_the_model_json_and_sends_a_schema(two_env_client):
 @sync
 async def test_planner_asks_once_more_when_json_is_broken():
     calls = []
-    lesson = (await MockLessonPlanner().plan(lesson_id="x", topic="t", grade="g", media="slides"))[0]
+    lesson = (await MockLessonPlanner().plan(lesson_id="x", topic="t", grade="g", materials=["教材"], media="slides"))[0]
 
     def handler(request):
         calls.append(1)
@@ -281,7 +281,7 @@ def test_portrait_rejects_unexpected_file_types(tmp_path):
 @sync
 async def test_local_planner_reuses_the_same_lesson_for_the_same_input(tmp_path):
     calls = []
-    lesson = (await MockLessonPlanner().plan(lesson_id="x", topic="t", grade="g", media="slides"))[0]
+    lesson = (await MockLessonPlanner().plan(lesson_id="x", topic="t", grade="g", materials=["教材"], media="slides"))[0]
 
     def handler(request):
         calls.append(1)

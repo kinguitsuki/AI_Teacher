@@ -1,3 +1,5 @@
+🌐 [English](en/application-form.md) | **日本語**
+
 # 応募フォーム 回答案（Google AI Challenge）
 
 審査員が読む文章。字数は目安（推奨）以内。コピーして貼り付ける。`>` の行が回答の本文。

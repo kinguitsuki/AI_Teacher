@@ -150,3 +150,6 @@ class MockChatResponder:
         if mode == "think":
             return f"いい質問ですね。まず、今日の「{lesson.title}」で学んだことを思い出して、自分ならどう考えるか教えてください。（モック応答です）"
         return f"いい質問ですね。「{message}」は、今日の「{lesson.title}」と関係がありそうです。（モック応答です）"
+
+    async def forget(self, lesson_id: str) -> None:
+        """履歴を持たないので、何もしない。"""

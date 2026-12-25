@@ -21,6 +21,9 @@ export type Phase =
   | 'refused'
   | 'failed'
 
+// 授業の流れの中で先生が話す発話の種類。話し終えたときに、どの発話が終わったのかを見分けるために使う
+export type SpeechKind = 'intro' | 'videoReady' | 'explanation' | 'qaPrompt' | 'quizResult' | 'notice'
+
 export interface FlowState {
   phase: Phase
   view: LessonView | null
@@ -32,7 +35,8 @@ export interface FlowState {
 export type FlowEvent =
   | { type: 'start' } // 生徒がテーマを送信した
   | { type: 'snapshot'; view: LessonView } // ポーリングで授業の最新状況が届いた
-  | { type: 'speechEnded' } // 授業の流れの発話が終わった
+  | { type: 'pollFailed' } // 授業の状況を取れなくなった（ポーリングをあきらめた）
+  | { type: 'speechEnded'; speech: SpeechKind } // 授業の流れの発話が終わった
   | { type: 'videoEnded' } // 映像の再生が終わった
   | { type: 'openQuiz' } // クイズを開いた
   | { type: 'quizClosed' } // クイズを（最後まで解かずに）閉じた
@@ -42,6 +46,8 @@ export type FlowEvent =
 export interface FlowResult {
   state: FlowState
   say: string | null
+  /** say の種類。話し終えたら、同じ値を speechEnded に付けて返す（say があるときは必ずある） */
+  speech?: SpeechKind
   /** say が「授業の解説」のとき true。資料（スライド）の授業では、解説の代わりにスライドを 1 枚ずつ説明する。 */
   explain?: boolean
 }
@@ -75,10 +81,17 @@ export function step(state: FlowState, event: FlowEvent): FlowResult {
     case 'snapshot':
       return onSnapshot({ ...state, view: event.view })
 
+    case 'pollFailed':
+      return onPollFailed(state)
+
     case 'speechEnded':
-      if (state.phase === 'intro') return advanceFromWaiting({ ...state, phase: 'waiting_video' })
-      if (state.phase === 'explaining') return { state: { ...state, phase: 'qa' }, say: QA_PROMPT_LINE }
-      return { state, say: null } // 質問への返答など、授業の流れ以外の発話の終了は無視する
+      // 段階と発話の種類の両方が合うときだけ進む。「映像ができました」の途中で映像をとばすと、
+      // その発話の終わりは解説中に届くが、解説が終わったわけではない
+      if (state.phase === 'intro' && event.speech === 'intro') return advanceFromWaiting({ ...state, phase: 'waiting_video' })
+      if (state.phase === 'explaining' && event.speech === 'explanation') {
+        return { state: { ...state, phase: 'qa' }, say: QA_PROMPT_LINE, speech: 'qaPrompt' }
+      }
+      return { state, say: null }
 
     case 'videoEnded':
       return state.phase === 'watching' ? startExplanation(state) : { state, say: null }
@@ -95,7 +108,7 @@ export function step(state: FlowState, event: FlowEvent): FlowResult {
 
     case 'quizFinished':
       return state.phase === 'quiz' || state.phase === 'finished'
-        ? { state: { ...state, phase: 'finished', quizCompleted: true }, say: quizFinishedLine(event.score, event.total) }
+        ? { state: { ...state, phase: 'finished', quizCompleted: true }, say: quizFinishedLine(event.score, event.total), speech: 'quizResult' }
         : { state, say: null }
   }
 }
@@ -107,14 +120,27 @@ function onSnapshot(state: FlowState): FlowResult {
   if (view.status === 'refused' || view.status === 'failed') {
     // 同じ状況のスナップショットが繰り返し届いても、一度しか話さない
     if (state.phase === view.status) return { state, say: null }
-    return { state: { ...state, phase: view.status }, say: view.message }
+    return { state: { ...state, phase: view.status }, say: view.message, speech: 'notice' }
   }
 
   if (view.lesson && !state.introStarted && state.phase === 'planning') {
-    return { state: { ...state, phase: 'intro', introStarted: true }, say: view.lesson.intro }
+    return { state: { ...state, phase: 'intro', introStarted: true }, say: view.lesson.intro, speech: 'intro' }
   }
 
   return state.phase === 'waiting_video' ? advanceFromWaiting(state) : { state, say: null }
+}
+
+// 状況を取れなくなったとき。台本がまだなら授業は始められない。台本があれば、映像なしで最後まで進める
+function onPollFailed(state: FlowState): FlowResult {
+  if (state.phase === 'planning') return { state: { ...state, phase: 'failed' }, say: null }
+  if (!state.view) return { state, say: null }
+  const next = { ...state, view: withoutVideo(state.view) }
+  return state.phase === 'waiting_video' ? advanceFromWaiting(next) : { state: next, say: null }
+}
+
+/** 映像がまだできていない授業を、「映像なし」にする（待ち続けない・「準備中」を出し続けない） */
+export function withoutVideo(view: LessonView): LessonView {
+  return view.video_status === 'pending' || view.video_status === 'generating' ? { ...view, video_status: 'failed' } : view
 }
 
 // 導入が終わったあと、映像の状況に応じて「映像へ切り替える」か「映像なしで解説へ進む」かを決める
@@ -123,7 +149,7 @@ function advanceFromWaiting(state: FlowState): FlowResult {
   if (!view) return { state, say: null }
 
   if (view.video_status === 'ready' && view.video_url) {
-    return { state: { ...state, phase: 'watching' }, say: VIDEO_READY_LINE }
+    return { state: { ...state, phase: 'watching' }, say: VIDEO_READY_LINE, speech: 'videoReady' }
   }
   if (view.video_status === 'skipped' || view.video_status === 'failed') {
     return startExplanation(state)
@@ -134,5 +160,5 @@ function advanceFromWaiting(state: FlowState): FlowResult {
 function startExplanation(state: FlowState): FlowResult {
   const lesson = state.view?.lesson
   if (!lesson || state.explanationStarted) return { state, say: null }
-  return { state: { ...state, phase: 'explaining', explanationStarted: true }, say: lesson.explanation, explain: true }
+  return { state: { ...state, phase: 'explaining', explanationStarted: true }, say: lesson.explanation, speech: 'explanation', explain: true }
 }

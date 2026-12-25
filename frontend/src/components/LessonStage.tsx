@@ -27,6 +27,9 @@ interface Props {
   slideIndex: number
   onSlideIndex: (index: number) => void
   onVideoEnded: () => void
+  replaying: boolean // 授業のあとで「もう一度見る」を押して、映像を見直しているか
+  onReplay: () => void
+  onReplayEnd: () => void
   onOpenQuiz: () => void
   onStop: () => void // 先生の話を止める（スライドの説明も、そこで止まる）
   onExit: () => void // 別の授業を選びに戻る
@@ -76,6 +79,9 @@ export function LessonStage({
   slideIndex,
   onSlideIndex,
   onVideoEnded,
+  replaying,
+  onReplay,
+  onReplayEnd,
   onOpenQuiz,
   onStop,
   onExit,
@@ -92,12 +98,12 @@ export function LessonStage({
   const [talkFailed, setTalkFailed] = useState(false) // 先生の動画が無い・読めないときは、写真のまま
   const talkVideo = useRef<HTMLVideoElement>(null)
   const [part, setPart] = useState(0) // いま流している映像（0: 前半 / 1: 後半）
-  const [replay, setReplay] = useState(false) // 授業のあとで「もう一度見る」ための表示切り替え
+  const failedSrc = useRef<string | null>(null) // 読み込みに失敗した映像（導入の間に、裏で失敗することがある）
   const { mode, speaking, muted, notice } = avatar
 
   const isSlides = media === 'slides'
-  const showLessonVideo = !isSlides && !!videoSrc && (phase === 'watching' || replay)
-  const canReplay = !!videoSrc && (phase === 'explaining' || phase === 'qa' || phase === 'finished')
+  const showLessonVideo = !isSlides && !!videoSrc && (phase === 'watching' || replaying)
+  const canReplay = !!videoSrc && !replaying && (phase === 'explaining' || phase === 'qa' || phase === 'finished')
   const isLocal = env === 'local'
   const photoMode = runtimeMode === 'demo' || isLocal
   const canTalkToAvatar = !photoMode && (mode === 'heygen' || mode === 'connecting')
@@ -117,22 +123,34 @@ export function LessonStage({
     }
   }, [showTalk])
 
+  const lessonSrc = part === 1 && videoSrc2 ? videoSrc2 : videoSrc
   // 映像に切り替わったら頭から再生し、先生に戻ったら止める
   useEffect(() => {
     const video = lessonVideo.current
     if (!video) return
     if (showLessonVideo) {
+      if (failedSrc.current === lessonSrc) {
+        // 見せる前に失敗していた。error は一度しか届かないので、読み込み直す（また失敗すれば error が届き、先生に戻る）
+        failedSrc.current = null
+        video.load()
+      }
       video.currentTime = 0 // 後半に切り替わったときも、頭から
       void video.play().catch(() => undefined) // 自動再生が止められても、操作ボタンで再生できる
     } else {
       video.pause()
+      setPart(0) // 途中で閉じても、次は前半から
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 切り替わった瞬間だけ動かす
   }, [showLessonVideo, part])
 
   const handleEnded = () => {
     setPart(0)
     if (phase === 'watching') onVideoEnded()
-    setReplay(false)
+    if (replaying) onReplayEnd()
+  }
+  const handleError = () => {
+    failedSrc.current = lessonSrc
+    if (showLessonVideo) handleEnded() // 読み込めなかったときも、授業が止まらないよう先生に戻る
   }
   // 前半が終わったら、後半へつづける（後半が無ければ、そこで終わり）。とばす・読み込めないときは、全体を終える
   const handlePartEnded = () => (part === 0 && videoSrc2 ? setPart(1) : handleEnded())
@@ -214,13 +232,13 @@ export function LessonStage({
           <video
             ref={lessonVideo}
             className="stage__lesson"
-            src={part === 1 && videoSrc2 ? videoSrc2 : videoSrc}
+            src={lessonSrc ?? undefined}
             playsInline
             controls
             aria-label={videoSample ? 'デモ映像（サンプル）' : '授業の映像'}
             hidden={!showLessonVideo}
             onEnded={handlePartEnded}
-            onError={handleEnded} // 読み込めなかったときも、授業が止まらないよう先生に戻る
+            onError={handleError}
           />
         )}
 
@@ -271,13 +289,13 @@ export function LessonStage({
             {phase === 'finished' ? 'もう一度クイズ' : 'クイズに進む'}
           </button>
         )}
-        {phase === 'watching' && (
+        {(phase === 'watching' || replaying) && (
           <button type="button" onClick={handleEnded}>
             映像をとばす
           </button>
         )}
         {canReplay && (
-          <button type="button" onClick={() => setReplay(true)}>
+          <button type="button" onClick={onReplay}>
             映像をもう一度見る
           </button>
         )}

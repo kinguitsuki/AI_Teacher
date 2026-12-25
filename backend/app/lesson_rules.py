@@ -55,15 +55,15 @@ def _clip(value: str, limit: int) -> str:
 
 
 def _valid_quiz(item: QuizItem) -> QuizItem | None:
-    choices = [_clip(c, 80) for c in item.choices if c.strip()][:4]
-    if len(choices) < 2 or not item.question.strip():
-        return None
-    if not 0 <= item.answer_index < len(choices):
+    # 空の選択肢を落とすと番号がずれるので、元の番号を持ったまま選び、正解の番号を付け直す
+    kept = [(i, _clip(c, 80)) for i, c in enumerate(item.choices) if c.strip()][:4]
+    answer = next((new for new, (old, _) in enumerate(kept) if old == item.answer_index), None)
+    if len(kept) < 2 or answer is None or not item.question.strip():
         return None
     return QuizItem(
         question=_clip(item.question, 200),
-        choices=choices,
-        answer_index=item.answer_index,
+        choices=[c for _, c in kept],
+        answer_index=answer,
         explanation=_clip(item.explanation, 300),
     )
 
@@ -103,6 +103,7 @@ def sanitize_lesson(lesson: Lesson, media: str = "video", minutes: int | None = 
     quiz = [q for q in (_valid_quiz(item) for item in lesson.quiz) if q is not None][: QUIZ_LIMIT.get(purpose, 3)]
     return lesson.model_copy(
         update={
+            "refusal_reason": None,  # 扱える授業では使わない（長さの検査を通らない文章を、画面へ出さない）
             "title": _clip(lesson.title, 60),
             "intro": _clip(lesson.intro, 400),
             "explanation": _clip(explanation, 800),
@@ -193,6 +194,21 @@ def build_lesson_context(lesson: Lesson) -> str:
     return _clip(f"題材: {lesson.title}\n要点:\n{points}\n解説: {lesson.explanation}", 1500)
 
 
+# 教材 1 件の上限。DB の教材（1,000 字まで）も MCP の教材（mcp_sources.MAX_TEXT_CHARS = 3,000 字まで）も入口で切ってあり、
+# 間違いノートは 5 問を 1 件にまとめる（各項目の上限まで書くと約 8,000 字）。ここは、途中で切れないための最後の歯止め
+MAX_MATERIAL_CHARS = 10_000
+
+_DATA_TAG = re.compile(r"<(?=\s*/?\s*(?:topic|materials|scenario)\b)", re.IGNORECASE)
+
+
+def as_data(text: str) -> str:
+    """外部の文章に、こちらの囲みタグ（</materials> など）が書かれていても、囲みを抜け出せないようにする。
+
+    「<」だけを全角にする。数式の「a < b」など、タグではないものは変えない。
+    """
+    return _DATA_TAG.sub("＜", text)
+
+
 def user_message(
     topic: str,
     grade: str,
@@ -217,12 +233,12 @@ def user_message(
         header["purpose"] = purpose  # weakness / practice: シナリオや教材は「授業の台本」ではなく、学習者の答案・間違えた問題
     if minutes is not None:
         header["minutes"] = minutes  # 授業の長さ（分）。スライドの授業の枚数と、説明の量を決める
-    message = json.dumps(header, ensure_ascii=False) + f"\n<topic>{topic}</topic>"
+    message = json.dumps(header, ensure_ascii=False) + f"\n<topic>{as_data(topic)}</topic>"
     if materials:
-        numbered = "\n".join(f"{i}. {_clip(text, 600)}" for i, text in enumerate(materials, 1))
+        numbered = "\n".join(f"{i}. {_clip(as_data(text), MAX_MATERIAL_CHARS)}" for i, text in enumerate(materials, 1))
         message += f"\n<materials>\n{numbered}\n</materials>"
     if scenario is not None and scenario.text:
-        message += f"\n<scenario>\n{_clip(scenario.text, 20_000)}\n</scenario>"
+        message += f"\n<scenario>\n{_clip(as_data(scenario.text), 20_000)}\n</scenario>"
     return message
 
 
