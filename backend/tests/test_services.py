@@ -190,6 +190,20 @@ def test_video_failure_does_not_fail_the_lesson(tmp_path, monkeypatch):
     assert body["lesson"] is not None
 
 
+def test_video_save_error_does_not_fail_the_lesson(tmp_path, monkeypatch, caplog):
+    """映像は作れたのに保存で失敗（ディスクの空き不足など）しても、授業は映像なしで続く。"""
+
+    def disk_full(self, key, data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(VideoCache, "put", disk_full)
+    with real_mode_client(tmp_path, monkeypatch, FakeGenerator()) as c:
+        body = wait_for_lesson(c, c.post("/api/lessons", json={"unit_id": "sci-flame-reaction"}).json()["id"])
+    assert body["status"] == "ready" and body["video_status"] == "failed"
+    assert body["lesson"] is not None and body["video_url"] is None
+    assert "disk full" in caplog.text and "disk full" not in body["message"]  # 詳細はログだけに残す
+
+
 # ---------- HeyGen ----------
 def _captured_session(settings, status=200, payload=None):
     seen: dict = {}

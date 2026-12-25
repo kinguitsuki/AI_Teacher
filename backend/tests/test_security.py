@@ -2,6 +2,8 @@
 
 from fastapi.testclient import TestClient
 
+from app import security
+from app.config import Settings
 from app.main import create_app
 from conftest import make_settings, wait_for_lesson
 
@@ -56,6 +58,29 @@ def test_rate_limit_returns_429():
     with TestClient(create_app(make_settings(rate_limit_per_minute=3))) as c:
         statuses = [c.post("/api/lessons", json={"unit_id": "sci-photosynthesis"}).status_code for _ in range(5)]
     assert statuses == [202, 202, 202, 429, 429]
+
+
+DEFAULT_RATE_LIMIT = Settings.model_fields["rate_limit_per_minute"].default
+
+
+def test_default_rate_limit_lets_two_students_poll_from_one_address(monkeypatch):
+    """同じ接続元の 2 人が 2 秒ごとに確認し、ほかのリクエストが 1 分に 24 件あっても、既定値では断られない。"""
+    now = [0.0]
+    monkeypatch.setattr(security.time, "monotonic", lambda: now[0])
+    limiter = security.RateLimiter(DEFAULT_RATE_LIMIT)
+    for tick in range(150):  # 5 分
+        now[0] = tick * 2.0
+        limiter.check("same")
+        limiter.check("same")
+        if tick % 5 < 4:
+            limiter.check("same")
+
+
+def test_default_rate_limit_keeps_the_brute_force_limit():
+    """レート制限の既定値を上げても、アクセスコードの間違いは 1 分に 10 回まで。"""
+    with TestClient(create_app(make_settings(demo_access_code="s3cret", rate_limit_per_minute=DEFAULT_RATE_LIMIT))) as c:
+        codes = [c.post("/api/avatar/session", headers={"X-Demo-Code": f"guess{i}"}).status_code for i in range(12)]
+    assert codes == [401] * 10 + [429, 429]
 
 
 def test_unit_id_validation(client):

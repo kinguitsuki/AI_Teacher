@@ -21,7 +21,7 @@ services:
       LIPSYNC_FACE_PATH: "/app/demo-assets/teacher-reference.png"
       # デモで先生の場所に流す動画（事前に作ったもの）。ファイルが無ければ、写真を出す
       TEACHER_VIDEO_PATH: "/app/demo-assets/omni-ref-test.mp4"
-      # 1 つの接続元（nginx）から、授業の確認・1 文ごとの音声・映像の取得が重なるため、既定の 30/分では 429 になる
+      # 1 つの接続元（nginx）から、授業の確認・1 文ごとの音声・映像の取得が重なるため、既定の 90/分では足りず 429 になることがある
       RATE_LIMIT_PER_MINUTE: "600"
       # TRUSTED_PROXIES（nginx の IP か CIDR）は、ここではなく backend/.env に書く（ここに書くと、そちらより優先される）。
       # 未設定なら、全員が 1 つのレート制限の枠を共有する。決め方は docs/production-preparation.md

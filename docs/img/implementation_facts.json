@@ -1,0 +1,1182 @@
+{
+ "settings": [
+  {
+   "env": "GOOGLE_API_KEY",
+   "default": null,
+   "secret": true
+  },
+  {
+   "env": "LESSON_MODEL",
+   "default": "gemini-3.8-flash",
+   "secret": false
+  },
+  {
+   "env": "CHAT_MODEL",
+   "default": "gemini-3.5-flash-lite",
+   "secret": false
+  },
+  {
+   "env": "VIDEO_MODEL",
+   "default": "gemini-omni-1.2-flash",
+   "secret": false
+  },
+  {
+   "env": "VIDEO_RESOLUTION",
+   "default": "720p",
+   "secret": false
+  },
+  {
+   "env": "VIDEO_DURATION_SECONDS",
+   "default": null,
+   "secret": false
+  },
+  {
+   "env": "VIDEO_REFERENCE_IMAGE_PATH",
+   "default": "demo-assets/teacher-reference.png",
+   "secret": false
+  },
+  {
+   "env": "VIDEO_ENABLED",
+   "default": true,
+   "secret": false
+  },
+  {
+   "env": "VIDEO_TIMEOUT_SECONDS",
+   "default": 300,
+   "secret": false
+  },
+  {
+   "env": "AGENT_TIMEOUT_SECONDS",
+   "default": 120,
+   "secret": false
+  },
+  {
+   "env": "TTS_ENABLED",
+   "default": true,
+   "secret": false
+  },
+  {
+   "env": "TTS_MODEL",
+   "default": "gemini-3.8-flash-tts",
+   "secret": false
+  },
+  {
+   "env": "TTS_VOICE",
+   "default": "Charon",
+   "secret": false
+  },
+  {
+   "env": "TTS_CACHE_DIR",
+   "default": ".cache/speech",
+   "secret": false
+  },
+  {
+   "env": "TTS_TIMEOUT_SECONDS",
+   "default": 60,
+   "secret": false
+  },
+  {
+   "env": "LOCAL_ENABLED",
+   "default": true,
+   "secret": false
+  },
+  {
+   "env": "LOCAL_LLM_BASE_URL",
+   "default": "http://127.0.0.1:11434/v1",
+   "secret": false
+  },
+  {
+   "env": "LOCAL_LLM_MODEL",
+   "default": "qwen3.5-9b-ja",
+   "secret": false
+  },
+  {
+   "env": "LOCAL_LLM_API_KEY",
+   "default": null,
+   "secret": true
+  },
+  {
+   "env": "LOCAL_LLM_TIMEOUT_SECONDS",
+   "default": 300,
+   "secret": false
+  },
+  {
+   "env": "DEMO_LLM_ENABLED",
+   "default": true,
+   "secret": false
+  },
+  {
+   "env": "DEMO_LLM_MODEL",
+   "default": "qwen3.5-4b-ja",
+   "secret": false
+  },
+  {
+   "env": "TEACHER_PHOTO_PATH",
+   "default": "demo-assets/teacher.jpg",
+   "secret": false
+  },
+  {
+   "env": "TEACHER_VIDEO_PATH",
+   "default": "demo-assets/omni-ref-test.mp4",
+   "secret": false
+  },
+  {
+   "env": "LIPSYNC_FACE_PATH",
+   "default": null,
+   "secret": false
+  },
+  {
+   "env": "LIPSYNC_URL",
+   "default": null,
+   "secret": false
+  },
+  {
+   "env": "LIPSYNC_VOICE",
+   "default": "Microsoft Haruka Desktop",
+   "secret": false
+  },
+  {
+   "env": "CLIP_DIR",
+   "default": ".cache/clips",
+   "secret": false
+  },
+  {
+   "env": "LOCAL_LESSON_CACHE_DIR",
+   "default": ".cache/local-lessons",
+   "secret": false
+  },
+  {
+   "env": "HEYGEN_API_KEY",
+   "default": null,
+   "secret": true
+  },
+  {
+   "env": "HEYGEN_AVATAR_ID",
+   "default": null,
+   "secret": false
+  },
+  {
+   "env": "HEYGEN_VOICE_ID",
+   "default": null,
+   "secret": false
+  },
+  {
+   "env": "HEYGEN_VOICE_AGENT_ID",
+   "default": null,
+   "secret": false
+  },
+  {
+   "env": "HEYGEN_SANDBOX",
+   "default": true,
+   "secret": false
+  },
+  {
+   "env": "HEYGEN_MAX_SESSION_SECONDS",
+   "default": 300,
+   "secret": false
+  },
+  {
+   "env": "HEYGEN_API_BASE",
+   "default": "https://api.liveavatar.com",
+   "secret": false
+  },
+  {
+   "env": "MOCK_MODE",
+   "default": null,
+   "secret": false
+  },
+  {
+   "env": "DEMO_ACCESS_CODE",
+   "default": null,
+   "secret": true
+  },
+  {
+   "env": "ALLOW_OPEN_ACCESS",
+   "default": false,
+   "secret": false
+  },
+  {
+   "env": "ACCESS_CODE_FAILURES_PER_MINUTE",
+   "default": 10,
+   "secret": false
+  },
+  {
+   "env": "ALLOWED_ORIGINS",
+   "default": "http://localhost:5173,http://127.0.0.1:5173",
+   "secret": false
+  },
+  {
+   "env": "ALLOWED_HOSTS",
+   "default": "localhost,127.0.0.1",
+   "secret": false
+  },
+  {
+   "env": "ENABLE_DOCS",
+   "default": false,
+   "secret": false
+  },
+  {
+   "env": "RATE_LIMIT_PER_MINUTE",
+   "default": 90,
+   "secret": false
+  },
+  {
+   "env": "TRUSTED_PROXIES",
+   "default": "",
+   "secret": false
+  },
+  {
+   "env": "MAX_VIDEOS_PER_DAY",
+   "default": 20,
+   "secret": false
+  },
+  {
+   "env": "MAX_CHATS_PER_DAY",
+   "default": 1000,
+   "secret": false
+  },
+  {
+   "env": "MAX_SPEECH_PER_DAY",
+   "default": 2000,
+   "secret": false
+  },
+  {
+   "env": "MAX_CHAT_TURNS",
+   "default": 10,
+   "secret": false
+  },
+  {
+   "env": "MAX_STORED_LESSONS",
+   "default": 200,
+   "secret": false
+  },
+  {
+   "env": "MAX_RESTORED_LESSONS",
+   "default": 200,
+   "secret": false
+  },
+  {
+   "env": "VIDEO_CACHE_DIR",
+   "default": ".cache/videos",
+   "secret": false
+  },
+  {
+   "env": "LIBRARY_DIR",
+   "default": "library",
+   "secret": false
+  },
+  {
+   "env": "ORIGINAL_LESSON_LIBRARY",
+   "default": false,
+   "secret": false
+  },
+  {
+   "env": "ADMIN_TOKEN",
+   "default": null,
+   "secret": true
+  },
+  {
+   "env": "MOCK_VIDEO_DELAY_SECONDS",
+   "default": 3.0,
+   "secret": false
+  },
+  {
+   "env": "MCP_CONNECTORS_PATH",
+   "default": null,
+   "secret": false
+  },
+  {
+   "env": "CURRICULUM_DB_PATH",
+   "default": ".cache/curriculum.sqlite3",
+   "secret": false
+  },
+  {
+   "env": "CURRICULUM_SEED_PATH",
+   "default": null,
+   "secret": false
+  },
+  {
+   "env": "EMBEDDING_MODEL",
+   "default": "gemini-embedding-001",
+   "secret": false
+  },
+  {
+   "env": "RETRIEVAL_TOP_K",
+   "default": 4,
+   "secret": false
+  }
+ ],
+ "layers": {
+  "middleware_outer_to_inner": [
+   "TrustedHostMiddleware",
+   "CORSMiddleware",
+   "BodyLimitMiddleware",
+   "SecurityHeadersMiddleware"
+  ],
+  "routes": [
+   {
+    "method": "GET",
+    "path": "/api/health",
+    "depends": [
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/environments",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/curriculum",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/images/{name}",
+    "depends": [
+     "enforce_rate_limit"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/api/lessons",
+    "depends": [
+     "enforce_rate_limit",
+     "enforce_access_code",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/mcp/connectors",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/api/mcp/search",
+    "depends": [
+     "enforce_rate_limit",
+     "enforce_access_code",
+     "get_services"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/api/mcp-lessons",
+    "depends": [
+     "enforce_rate_limit",
+     "enforce_access_code",
+     "get_services"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/api/notebook-lessons",
+    "depends": [
+     "enforce_rate_limit",
+     "enforce_access_code",
+     "get_services"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/api/saved-lessons",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/api/original-lessons",
+    "depends": [
+     "enforce_rate_limit",
+     "enforce_access_code",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/lessons/{lesson_id}",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/lessons/{lesson_id}/video",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/lessons/{lesson_id}/video2",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/library/videos",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/library/videos/{set_id}/{part}",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/api/speech",
+    "depends": [
+     "enforce_rate_limit",
+     "enforce_access_code",
+     "get_services"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/api/lessons/{lesson_id}/chat",
+    "depends": [
+     "enforce_rate_limit",
+     "enforce_access_code",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/avatar/video",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/lessons/{lesson_id}/teacher-video",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/avatar/portrait",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/clips/{key}",
+    "depends": [
+     "enforce_rate_limit",
+     "get_services"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/api/avatar/session",
+    "depends": [
+     "enforce_rate_limit",
+     "enforce_access_code",
+     "get_services"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/admin/units",
+    "depends": [
+     "require_admin"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/api/admin/units/{unit_id}/generate",
+    "depends": [
+     "require_admin"
+    ]
+   },
+   {
+    "method": "DELETE",
+    "path": "/api/admin/units/{unit_id}/{kind}",
+    "depends": [
+     "require_admin"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/admin/units/{unit_id}/lesson",
+    "depends": [
+     "require_admin"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/admin/units/{unit_id}/video",
+    "depends": [
+     "require_admin"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/api/admin/units/{unit_id}/teacher-video",
+    "depends": [
+     "require_admin"
+    ]
+   }
+  ]
+ },
+ "order_probes": [
+  {
+   "probe": "偽の Host + 大きすぎる本文",
+   "status": 400,
+   "first": "Host 検証",
+   "security_headers": false
+  },
+  {
+   "probe": "大きすぎる本文 + レート上限",
+   "status": 413,
+   "first": "BodyLimit",
+   "security_headers": false
+  },
+  {
+   "probe": "壊れた JSON + レート上限",
+   "status": 422,
+   "first": "本文の解析",
+   "security_headers": true
+  },
+  {
+   "probe": "レート上限 + 間違ったコード",
+   "status": 429,
+   "first": "レート制限",
+   "security_headers": true
+  },
+  {
+   "probe": "間違ったコード + 項目の形が不正",
+   "status": 401,
+   "first": "アクセスコード",
+   "security_headers": true
+  },
+  {
+   "probe": "正しいコード + 項目の形が不正",
+   "status": 422,
+   "first": "入力の検証",
+   "security_headers": true
+  },
+  {
+   "probe": "正しいコード + 無い単元",
+   "status": 404,
+   "first": "ルートの処理",
+   "security_headers": true
+  },
+  {
+   "probe": "コードの間違いを続けたあと",
+   "status": 429,
+   "first": "失敗回数の上限",
+   "security_headers": true
+  },
+  {
+   "probe": "↑の直後に正しいコード",
+   "status": 429,
+   "first": "失敗回数の上限",
+   "security_headers": true
+  }
+ ],
+ "budget_probes": {
+  "mock_videos_with_limit_2": [
+   {
+    "status": "ready",
+    "video": "ready"
+   },
+   {
+    "status": "ready",
+    "video": "ready"
+   },
+   {
+    "status": "ready",
+    "video": "skipped"
+   },
+   {
+    "status": "ready",
+    "video": "skipped"
+   }
+  ],
+  "mock_chat_budget_is_none": true,
+  "video_write_oserror": {
+   "status": "ready",
+   "video": "failed",
+   "has_lesson": true
+  },
+  "chat_statuses_limit_1": {
+   "無い授業": 404,
+   "1 回目(答えの作成に失敗)": 502,
+   "2 回目": 429
+  }
+ },
+ "polling": {
+  "poll_seconds": 2.0,
+  "give_up_after": 5,
+  "horizon": 300,
+  "latency": 0.05,
+  "limits": [
+   30,
+   60,
+   90,
+   120,
+   300,
+   600
+  ],
+  "clients": [
+   1,
+   2,
+   3,
+   5,
+   10
+  ],
+  "bursts": [
+   0,
+   5,
+   10,
+   15,
+   20,
+   25,
+   30,
+   35,
+   40,
+   45,
+   50,
+   55,
+   60
+  ],
+  "burst_clients": 2,
+  "by_clients": [
+   [
+    null,
+    38.9,
+    28.7,
+    20.5,
+    14.4
+   ],
+   [
+    null,
+    null,
+    49.2,
+    32.8,
+    20.5
+   ],
+   [
+    null,
+    null,
+    null,
+    45.1,
+    26.7
+   ],
+   [
+    null,
+    null,
+    null,
+    57.4,
+    32.8
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    null,
+    null,
+    null,
+    null,
+    null
+   ]
+  ],
+  "by_burst": {
+   "90": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    59.4,
+    54.3,
+    49.2,
+    44.0,
+    38.9
+   ]
+  }
+ },
+ "flow": {
+  "events": [
+   "start",
+   "snapshot:planning",
+   "snapshot:script",
+   "snapshot:video_ready",
+   "snapshot:no_video",
+   "snapshot:refused",
+   "snapshot:failed",
+   "pollFailed",
+   "speechEnded:intro",
+   "speechEnded:explanation",
+   "speechEnded:other",
+   "videoEnded",
+   "openQuiz",
+   "quizClosed",
+   "quizFinished",
+   "reset"
+  ],
+  "states": 29,
+  "table": {
+   "idle": {
+    "start": [
+     "planning"
+    ],
+    "speechEnded:intro": [
+     "idle"
+    ],
+    "speechEnded:explanation": [
+     "idle"
+    ],
+    "speechEnded:other": [
+     "idle"
+    ],
+    "videoEnded": [
+     "idle"
+    ],
+    "openQuiz": [
+     "idle"
+    ],
+    "quizClosed": [
+     "idle"
+    ],
+    "quizFinished": [
+     "idle"
+    ],
+    "reset": [
+     "idle"
+    ]
+   },
+   "planning": {
+    "start": [
+     "planning"
+    ],
+    "snapshot:planning": [
+     "planning"
+    ],
+    "snapshot:script": [
+     "intro"
+    ],
+    "snapshot:video_ready": [
+     "intro"
+    ],
+    "snapshot:no_video": [
+     "intro"
+    ],
+    "snapshot:refused": [
+     "refused"
+    ],
+    "snapshot:failed": [
+     "failed"
+    ],
+    "pollFailed": [
+     "failed"
+    ],
+    "speechEnded:intro": [
+     "planning"
+    ],
+    "speechEnded:explanation": [
+     "planning"
+    ],
+    "speechEnded:other": [
+     "planning"
+    ],
+    "videoEnded": [
+     "planning"
+    ],
+    "openQuiz": [
+     "planning"
+    ],
+    "quizClosed": [
+     "planning"
+    ],
+    "quizFinished": [
+     "planning"
+    ],
+    "reset": [
+     "idle"
+    ]
+   },
+   "intro": {
+    "start": [
+     "planning"
+    ],
+    "snapshot:script": [
+     "intro"
+    ],
+    "snapshot:video_ready": [
+     "intro"
+    ],
+    "snapshot:no_video": [
+     "intro"
+    ],
+    "snapshot:failed": [
+     "failed"
+    ],
+    "pollFailed": [
+     "intro"
+    ],
+    "speechEnded:intro": [
+     "waiting_video",
+     "watching",
+     "explaining"
+    ],
+    "speechEnded:explanation": [
+     "intro"
+    ],
+    "speechEnded:other": [
+     "intro"
+    ],
+    "videoEnded": [
+     "intro"
+    ],
+    "openQuiz": [
+     "intro"
+    ],
+    "quizClosed": [
+     "intro"
+    ],
+    "quizFinished": [
+     "intro"
+    ],
+    "reset": [
+     "idle"
+    ]
+   },
+   "refused": {
+    "start": [
+     "planning"
+    ],
+    "speechEnded:intro": [
+     "refused"
+    ],
+    "speechEnded:explanation": [
+     "refused"
+    ],
+    "speechEnded:other": [
+     "refused"
+    ],
+    "videoEnded": [
+     "refused"
+    ],
+    "openQuiz": [
+     "refused"
+    ],
+    "quizClosed": [
+     "refused"
+    ],
+    "quizFinished": [
+     "refused"
+    ],
+    "reset": [
+     "idle"
+    ]
+   },
+   "failed": {
+    "start": [
+     "planning"
+    ],
+    "speechEnded:intro": [
+     "failed"
+    ],
+    "speechEnded:explanation": [
+     "failed"
+    ],
+    "speechEnded:other": [
+     "failed"
+    ],
+    "videoEnded": [
+     "failed"
+    ],
+    "openQuiz": [
+     "failed"
+    ],
+    "quizClosed": [
+     "failed"
+    ],
+    "quizFinished": [
+     "failed"
+    ],
+    "reset": [
+     "idle"
+    ]
+   },
+   "waiting_video": {
+    "start": [
+     "planning"
+    ],
+    "snapshot:script": [
+     "waiting_video"
+    ],
+    "snapshot:video_ready": [
+     "watching"
+    ],
+    "snapshot:no_video": [
+     "explaining"
+    ],
+    "snapshot:failed": [
+     "failed"
+    ],
+    "pollFailed": [
+     "explaining"
+    ],
+    "speechEnded:intro": [
+     "waiting_video"
+    ],
+    "speechEnded:explanation": [
+     "waiting_video"
+    ],
+    "speechEnded:other": [
+     "waiting_video"
+    ],
+    "videoEnded": [
+     "waiting_video"
+    ],
+    "openQuiz": [
+     "waiting_video"
+    ],
+    "quizClosed": [
+     "waiting_video"
+    ],
+    "quizFinished": [
+     "waiting_video"
+    ],
+    "reset": [
+     "idle"
+    ]
+   },
+   "watching": {
+    "start": [
+     "planning"
+    ],
+    "speechEnded:intro": [
+     "watching"
+    ],
+    "speechEnded:explanation": [
+     "watching"
+    ],
+    "speechEnded:other": [
+     "watching"
+    ],
+    "videoEnded": [
+     "explaining"
+    ],
+    "openQuiz": [
+     "watching"
+    ],
+    "quizClosed": [
+     "watching"
+    ],
+    "quizFinished": [
+     "watching"
+    ],
+    "reset": [
+     "idle"
+    ]
+   },
+   "explaining": {
+    "start": [
+     "planning"
+    ],
+    "speechEnded:intro": [
+     "explaining"
+    ],
+    "speechEnded:explanation": [
+     "qa"
+    ],
+    "speechEnded:other": [
+     "explaining"
+    ],
+    "videoEnded": [
+     "explaining"
+    ],
+    "openQuiz": [
+     "quiz"
+    ],
+    "quizClosed": [
+     "explaining"
+    ],
+    "quizFinished": [
+     "explaining"
+    ],
+    "reset": [
+     "idle"
+    ]
+   },
+   "qa": {
+    "start": [
+     "planning"
+    ],
+    "speechEnded:intro": [
+     "qa"
+    ],
+    "speechEnded:explanation": [
+     "qa"
+    ],
+    "speechEnded:other": [
+     "qa"
+    ],
+    "videoEnded": [
+     "qa"
+    ],
+    "openQuiz": [
+     "quiz"
+    ],
+    "quizClosed": [
+     "qa"
+    ],
+    "quizFinished": [
+     "qa"
+    ],
+    "reset": [
+     "idle"
+    ]
+   },
+   "quiz": {
+    "start": [
+     "planning"
+    ],
+    "speechEnded:intro": [
+     "quiz"
+    ],
+    "speechEnded:explanation": [
+     "quiz"
+    ],
+    "speechEnded:other": [
+     "quiz"
+    ],
+    "videoEnded": [
+     "quiz"
+    ],
+    "openQuiz": [
+     "quiz"
+    ],
+    "quizClosed": [
+     "qa",
+     "finished"
+    ],
+    "quizFinished": [
+     "finished"
+    ],
+    "reset": [
+     "idle"
+    ]
+   },
+   "finished": {
+    "start": [
+     "planning"
+    ],
+    "speechEnded:intro": [
+     "finished"
+    ],
+    "speechEnded:explanation": [
+     "finished"
+    ],
+    "speechEnded:other": [
+     "finished"
+    ],
+    "videoEnded": [
+     "finished"
+    ],
+    "openQuiz": [
+     "quiz"
+    ],
+    "quizClosed": [
+     "finished"
+    ],
+    "quizFinished": [
+     "finished"
+    ],
+    "reset": [
+     "idle"
+    ]
+   }
+  }
+ },
+ "tests": {
+  "backend": {
+   "total": 254,
+   "passed": 254,
+   "failed": 0,
+   "skipped": 0,
+   "files": {
+    "test_agents": 6,
+    "test_api": 18,
+    "test_curriculum": 15,
+    "test_environments": 22,
+    "test_hardening": 46,
+    "test_mcp": 30,
+    "test_minutes": 15,
+    "test_notebook": 6,
+    "test_purpose": 8,
+    "test_retrieval_selfcheck": 2,
+    "test_rules": 17,
+    "test_runtime_mode": 7,
+    "test_scenario": 22,
+    "test_security": 11,
+    "test_services": 29
+   }
+  },
+  "frontend": {
+   "total": 127,
+   "passed": 127,
+   "failed": 0,
+   "files": {
+    "adminApi.test.ts": 4,
+    "api.test.ts": 13,
+    "App.test.tsx": 9,
+    "curriculum.test.ts": 3,
+    "environment.test.ts": 4,
+    "lessonFlow.test.ts": 18,
+    "lessonSession.test.ts": 3,
+    "notebook.test.ts": 13,
+    "quizState.test.ts": 6,
+    "savedLessons.test.ts": 9,
+    "scenarioFile.test.ts": 6,
+    "settings.test.ts": 4,
+    "speech.test.ts": 5,
+    "speechApi.test.ts": 3,
+    "speechInput.test.ts": 7,
+    "testHistory.test.ts": 6,
+    "components.test.tsx": 5,
+    "hooks.test.tsx": 9
+   }
+  }
+ }
+}

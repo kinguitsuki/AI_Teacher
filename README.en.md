@@ -2,7 +2,7 @@
 
 # AI Teacher
 
-> Diagrams: [Architecture](docs/en/architecture.md) ・ Research basis: [Learning science](docs/en/learning-science.md)
+> Diagrams: [Architecture](docs/en/architecture.md) ・ Implementation: [Implementation summary](docs/en/implementation_summary.md) ・ Research basis: [Learning science](docs/en/learning-science.md)
 
 For production setup, see the [pre-deployment checklist](docs/en/production-preparation.md).
 
@@ -202,6 +202,12 @@ The whole system, the lesson state machine, the sequence by which a lesson is pr
 |---|---|
 | ![](docs/img/curriculum_coverage.png) | ![](docs/img/retrieval_selfcheck.png) |
 
+Modules, APIs, environment variables, request layers, tests by area and known limits → [Implementation summary](docs/en/implementation_summary.md)
+
+| Layers a request passes | Tests by area |
+|---|---|
+| ![](docs/img/impl_defense_layers_en.png) | ![](docs/img/impl_tests_en.png) |
+
 The learning-science research that the design is based on (Bastani 2025, Roediger 2006, Cepeda 2006, and others) → [Learning-science basis](docs/en/learning-science.md)
 
 ## Structure
@@ -282,7 +288,7 @@ Copy `backend/.env.example` to `backend/.env` and configure it.
 | `DEMO_ACCESS_CODE` | Requires an access code for high-cost APIs. **Mandatory in real mode when `ALLOWED_HOSTS` contains anything other than localhost** (the app does not start without it). With localhost only, it starts with a warning. Once wrong codes reach 10 per minute (per client; `ACCESS_CODE_FAILURES_PER_MINUTE`), even the correct code gets a 429 |
 | `ALLOW_OPEN_ACCESS=true` | The exception to the above: allows publishing without an access code (default `false`). Use it only when users are already restricted in front of the app, for example by authentication |
 | `TRUSTED_PROXIES` | IPs / CIDRs (comma-separated) of the proxies whose `X-Forwarded-For` is trusted. Empty by default, which ignores forwarded headers. If it is left empty behind nginx or similar, **everyone shares a single rate-limit allowance** ([how to set it](docs/en/production-preparation.md)) |
-| `RATE_LIMIT_PER_MINUTE` | Requests per minute per client (default 30; 600 in `docker-compose.real.yml`) |
+| `RATE_LIMIT_PER_MINUTE` | Requests per minute per client (default 90; 600 in `docker-compose.real.yml`) |
 | `MAX_VIDEOS_PER_DAY` | Daily limit on video generation (Omni) (default 20) |
 | `MAX_CHATS_PER_DAY` | Daily limit on conversation (Gemini) (default 1000) |
 | `MAX_SPEECH_PER_DAY` | Daily limit on speech synthesis (default 2000; playing back stored audio is not counted) |
@@ -297,7 +303,7 @@ The daily limits are counted in-process, so **they return to 0 on restart**. Les
 ## Tests
 
 ```powershell
-cd backend;  .venv\Scripts\python.exe -m pytest      # 251 tests
+cd backend;  .venv\Scripts\python.exe -m pytest      # 254 tests
 cd frontend; npm test; npm run build                 # 127 tests + type check + build
 ```
 

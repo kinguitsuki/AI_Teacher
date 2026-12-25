@@ -84,7 +84,8 @@ class Settings(BaseSettings):
     # BadHost（Starlette CVE-2026-48710）対策。本番では実際のドメインだけを指定する
     allowed_hosts: str = "localhost,127.0.0.1"
     enable_docs: bool = False
-    rate_limit_per_minute: int = 30
+    # 画面は準備中に 2 秒ごとに確認する（1 人 60/2 = 30 回/分）。同じ接続元の 2 人分 60 + ほかの操作の余裕 30 = 90
+    rate_limit_per_minute: int = 90
     # 前段のプロキシ（nginx・ロードバランサー）の IP か CIDR をカンマ区切りで。ここに書いた相手から来たときだけ、X-Forwarded-For を信じる。
     # 空（既定）なら転送ヘッダーは無視する（誰でも偽れるため）。プロキシの背後で空のままだと、全員が同じ接続元として数えられる
     trusted_proxies: str = ""

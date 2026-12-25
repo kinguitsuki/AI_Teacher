@@ -2,7 +2,7 @@
 
 # AI 先生
 
-> 図: [アーキテクチャ](docs/architecture.md) ・ 研究的な根拠: [学習科学](docs/learning-science.md)
+> 図: [アーキテクチャ](docs/architecture.md) ・ 実装: [実装まとめ](docs/implementation_summary.md) ・ 研究的な根拠: [学習科学](docs/learning-science.md)
 
 本番環境の準備は [デプロイ前の手順書](docs/production-preparation.md) を参照してください。
 
@@ -202,6 +202,12 @@ HeyGen は **FULL mode の「制限モード」**（context を指定しない�
 |---|---|
 | ![](docs/img/curriculum_coverage.png) | ![](docs/img/retrieval_selfcheck.png) |
 
+モジュール・API・環境変数・リクエストが通る層・テストの内訳・既知の制限 → [実装まとめ](docs/implementation_summary.md)
+
+| リクエストが通る層 | テストの内訳 |
+|---|---|
+| ![](docs/img/impl_defense_layers.png) | ![](docs/img/impl_tests.png) |
+
 設計の根拠にした学習科学の研究(Bastani 2025・Roediger 2006・Cepeda 2006 ほか)→ [学習科学の根拠](docs/learning-science.md)
 
 ## 構成
@@ -282,7 +288,7 @@ docker compose up -d --build
 | `DEMO_ACCESS_CODE` | 高コストな API にアクセスコードを要求する。**本物のモードで `ALLOWED_HOSTS` に localhost 以外があるときは必須**（無いと起動しない）。localhost だけなら、警告を出して起動する。間違いが 1 分に 10 回（接続元ごと。`ACCESS_CODE_FAILURES_PER_MINUTE`）に達すると、正しいコードでも 429 を返す |
 | `ALLOW_OPEN_ACCESS=true` | 上の例外。アクセスコードなしの公開を許す（既定 `false`）。前段の認証などで、利用者を絞っているときだけ使う |
 | `TRUSTED_PROXIES` | `X-Forwarded-For` を信じるプロキシの IP / CIDR（カンマ区切り）。既定は空で、転送ヘッダーを無視する。nginx などの背後で空のままだと、**全員が 1 つのレート制限の枠を共有する**（[設定のしかた](docs/production-preparation.md)） |
-| `RATE_LIMIT_PER_MINUTE` | 接続元ごとの、1 分あたりのリクエスト数（既定 30。`docker-compose.real.yml` では 600） |
+| `RATE_LIMIT_PER_MINUTE` | 接続元ごとの、1 分あたりのリクエスト数（既定 90。`docker-compose.real.yml` では 600） |
 | `MAX_VIDEOS_PER_DAY` | 動画の生成（Omni）の 1 日の上限（既定 20） |
 | `MAX_CHATS_PER_DAY` | 会話（Gemini）の 1 日の上限（既定 1000） |
 | `MAX_SPEECH_PER_DAY` | 音声合成の 1 日の上限（既定 2000。保管済みの音声の再生は数えない） |
@@ -297,7 +303,7 @@ docker compose up -d --build
 ## テスト
 
 ```powershell
-cd backend;  .venv\Scripts\python.exe -m pytest      # 251 件
+cd backend;  .venv\Scripts\python.exe -m pytest      # 254 件
 cd frontend; npm test; npm run build                 # 127 件 + 型チェック + ビルド
 ```
 

@@ -477,5 +477,10 @@ class LessonStore:
                 log.warning("video skipped: %s", exc)
                 record.video_status, record.message = "failed", "映像の生成に失敗したため、映像なしで進めます。"
                 return
+            except OSError:
+                # 保存の失敗（ディスクの空き不足・権限など）も同じ扱い。運用で直す必要があるので、詳細をサーバーログに残す
+                log.exception("video could not be saved")
+                record.video_status, record.message = "failed", "映像を保存できなかったため、映像なしで進めます。"
+                return
         record.video_path, record.video_path2 = found[1], found.get(2)
         record.video_status = "ready"

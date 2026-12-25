@@ -2,6 +2,8 @@
 
 # Architecture
 
+Modules, APIs, environment variables and known limits are in the [implementation summary](implementation_summary.md).
+
 Diagram labels and prose are in English. (The Japanese page has the same diagrams.)
 
 ## 1. System overview
@@ -41,10 +43,12 @@ stateDiagram-v2
   idle --> planning: start
   planning --> intro: snapshot (lesson ready)
   planning --> refused: snapshot (refused)
-  planning --> failed: snapshot (failed)
-  intro --> waiting_video: speechEnded
+  planning --> failed: snapshot (failed) / pollFailed
+  intro --> waiting_video: speechEnded (video pending)
+  intro --> watching: speechEnded (video ready)
+  intro --> explaining: speechEnded (no video)
   waiting_video --> watching: video ready
-  waiting_video --> explaining: video skipped / failed
+  waiting_video --> explaining: video skipped / failed / pollFailed
   watching --> explaining: videoEnded
   explaining --> qa: speechEnded
   qa --> quiz: openQuiz
