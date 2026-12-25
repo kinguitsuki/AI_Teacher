@@ -47,3 +47,5 @@ constraint-dependencies = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# `pytest` コマンド（uv run pytest）は cwd を import パスに入れないので、app を import できるようにする
+pythonpath = ["."]
