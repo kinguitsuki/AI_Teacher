@@ -93,7 +93,7 @@ class Settings(BaseSettings):
     max_lessons_per_day: int = Field(default=50, ge=0)
     # HeyGen への接続の 1 日の上限。最長の時間は、この回数 × heygen_max_session_seconds（既定で 20 × 5 分 = 100 分）。0 なら接続しない
     max_avatar_sessions_per_day: int = Field(default=20, ge=0)
-    max_videos_per_day: int = 20  # Omni は従量課金。DoS が金銭被害に直結するため上限を設ける
+    max_videos_per_day: int = 20  # Omni は従量課金。DoS が金銭被害に直結するため上限を設ける。本物のモードだけ
     max_chats_per_day: int = 1000  # 会話（Gemini）の 1 日の上限。本物のモードだけ
     max_speech_per_day: int = 2000  # 音声合成の 1 日の上限。保管済みの音声の再生は数えない
     max_chat_turns: int = 10  # 1 つの授業の会話で、モデルに渡す・メモリに残す往復数。古いものから捨てる

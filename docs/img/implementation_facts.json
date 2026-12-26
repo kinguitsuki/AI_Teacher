@@ -318,10 +318,10 @@
  ],
  "layers": {
   "middleware_outer_to_inner": [
+   "SecurityHeadersMiddleware",
    "TrustedHostMiddleware",
    "CORSMiddleware",
-   "BodyLimitMiddleware",
-   "SecurityHeadersMiddleware"
+   "BodyLimitMiddleware"
   ],
   "routes": [
    {
@@ -563,18 +563,18 @@
    "probe": "偽の Host + 大きすぎる本文",
    "status": 400,
    "first": "Host 検証",
-   "security_headers": false
+   "security_headers": true
   },
   {
    "probe": "大きすぎる本文 + レート上限",
    "status": 413,
    "first": "BodyLimit",
-   "security_headers": false
+   "security_headers": true
   },
   {
    "probe": "壊れた JSON + レート上限",
-   "status": 422,
-   "first": "本文の解析",
+   "status": 429,
+   "first": "レート制限",
    "security_headers": true
   },
   {
@@ -626,11 +626,11 @@
    },
    {
     "status": "ready",
-    "video": "skipped"
+    "video": "ready"
    },
    {
     "status": "ready",
-    "video": "skipped"
+    "video": "ready"
    }
   ],
   "mock_chat_budget_is_none": true,
@@ -1141,14 +1141,14 @@
  },
  "tests": {
   "backend": {
-   "total": 267,
-   "passed": 267,
+   "total": 276,
+   "passed": 276,
    "failed": 0,
    "skipped": 0,
    "files": {
     "test_agents": 6,
     "test_api": 18,
-    "test_cost_limits": 13,
+    "test_cost_limits": 15,
     "test_curriculum": 15,
     "test_environments": 22,
     "test_hardening": 46,
@@ -1160,7 +1160,7 @@
     "test_rules": 17,
     "test_runtime_mode": 7,
     "test_scenario": 22,
-    "test_security": 11,
+    "test_security": 18,
     "test_services": 29
    }
   },

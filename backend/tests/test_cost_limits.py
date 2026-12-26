@@ -145,6 +145,16 @@ def test_mock_and_local_lessons_are_not_limited(tmp_path, monkeypatch):
         assert finish(c, slide_units(c)[0], env="local")["status"] == "ready"
 
 
+# ---------- 映像の上限 ----------
+@pytest.mark.parametrize("mode", ["demo", "production"])
+def test_mock_videos_do_not_use_the_daily_limit(tmp_path, mode):
+    """モックの映像は同梱のサンプルで、費用がかからない。上限が 0 でも出る（デモと、キーの無い本番の両方）。"""
+    settings = make_settings(max_videos_per_day=0, video_cache_dir=str(tmp_path / "videos"))
+    with TestClient(create_app(settings), headers={"X-Runtime-Mode": mode}) as c:
+        lesson = finish(c, VIDEO_UNIT)
+    assert lesson["status"] == "ready" and lesson["video_status"] == "ready"
+
+
 # ---------- HeyGen の上限 ----------
 def test_daily_avatar_limit_returns_429(monkeypatch):
     calls = 0

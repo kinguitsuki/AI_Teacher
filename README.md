@@ -291,7 +291,7 @@ docker compose up -d --build
 | `RATE_LIMIT_PER_MINUTE` | 接続元ごとの、1 分あたりのリクエスト数（既定 90。`docker-compose.real.yml` では 600） |
 | `MAX_LESSONS_PER_DAY` | 授業の設計（Gemini）の 1 日の上限（既定 50）。達すると、新しい授業の作成は 429。保管済みの台本は数えない |
 | `MAX_AVATAR_SESSIONS_PER_DAY` | HeyGen への接続の 1 日の上限（既定 20）。達すると 429 を返し、先生はブラウザの音声で話す |
-| `MAX_VIDEOS_PER_DAY` | 動画の生成（Omni）の 1 日の上限（既定 20） |
+| `MAX_VIDEOS_PER_DAY` | 動画の生成（Omni）の 1 日の上限（既定 20。本物のモードだけ） |
 | `MAX_CHATS_PER_DAY` | 会話（Gemini）の 1 日の上限（既定 1000） |
 | `MAX_SPEECH_PER_DAY` | 音声合成の 1 日の上限（既定 2000。保管済みの音声の再生は数えない） |
 | `MAX_CHAT_TURNS` | 1 つの授業の会話で、モデルに渡す・メモリに残す往復数（既定 10。古いものから捨てる） |
@@ -305,7 +305,7 @@ docker compose up -d --build
 ## テスト
 
 ```powershell
-cd backend;  .venv\Scripts\python.exe -m pytest      # 267 件
+cd backend;  .venv\Scripts\python.exe -m pytest      # 276 件
 cd frontend; npm test; npm run build                 # 127 件 + 型チェック + ビルド
 ```
 

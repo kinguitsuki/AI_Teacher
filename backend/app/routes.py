@@ -49,14 +49,14 @@ from .schemas import (
     SavedLessonRequest,
 )
 from .admin import TARGETS, UnitAdmin
-from .security import enforce_access_code, enforce_rate_limit, require_admin
+from .security import RateLimitFirstRoute, enforce_access_code, enforce_rate_limit, require_admin
 from .services import heygen
 from .services.clips import CLIP_KEY_PATTERN, FACE_TYPES, ClipStore
 from .services.speech import SpeechError, SpeechLimitError, SpeechSynthesizer
 
 log = logging.getLogger("ai_teacher.routes")
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", route_class=RateLimitFirstRoute)  # 壊れた本文も、レート制限に数える
 
 # 授業 ID は uuid4 の 16 進 32 桁のみ。それ以外はルーティング時点で 422 にする
 LessonId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
@@ -465,7 +465,7 @@ async def avatar_session(services: Deps, env: Env = "demo") -> AvatarSession:
 
 # ---- 管理画面（運営者向け。本物のモード固定。認可は Depends(require_admin)） ----
 UnitIdPath = Annotated[str, Path(pattern=UNIT_ID_PATTERN)]
-admin_router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)])
+admin_router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)], route_class=RateLimitFirstRoute)
 
 
 def _admin(request: Request) -> UnitAdmin:

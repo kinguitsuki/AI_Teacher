@@ -57,17 +57,17 @@ def arrow(ax, x, y0, y1):
 def fig_layers(en: bool) -> None:
     t = (lambda ja, e: e) if en else (lambda ja, e: ja)
     order = FACTS["layers"]["middleware_outer_to_inner"]
-    assert order == ["TrustedHostMiddleware", "CORSMiddleware", "BodyLimitMiddleware", "SecurityHeadersMiddleware"]
+    assert order == ["SecurityHeadersMiddleware", "TrustedHostMiddleware", "CORSMiddleware", "BodyLimitMiddleware"]
     chat = next(r for r in FACTS["layers"]["routes"] if r["path"].endswith("/chat"))
     assert chat["depends"] == ["enforce_rate_limit", "enforce_access_code", "get_services"]
     rate, wrong = ENV["RATE_LIMIT_PER_MINUTE"], ENV["ACCESS_CODE_FAILURES_PER_MINUTE"]
     common = [
-        (t("1 Host 検証", "1 Host check"), "TrustedHostMiddleware / ALLOWED_HOSTS", "400", "mw"),
-        (t("2 CORS", "2 CORS"), t("CORSMiddleware / ALLOWED_ORIGINS(断るのはブラウザ)", "CORSMiddleware / ALLOWED_ORIGINS (browser enforces)"), "", "mw"),
-        (t("3 本文の大きさ", "3 Body size"), t("BodyLimitMiddleware / JSON 512KB・資料 5MB+64KB", "BodyLimitMiddleware / JSON 512KB, upload 5MB+64KB"), "413", "mw"),
-        (t("4 応答ヘッダー付与", "4 Response headers"), "SecurityHeadersMiddleware", "", "mw"),
-        (t("5 本文の読み取り", "5 Body parsing"), t("FastAPI(壊れた JSON はここで終わる)", "FastAPI (malformed JSON stops here)"), "422", "mw"),
-        (t("6 レート制限", "6 Rate limit"), t(f"enforce_rate_limit / 接続元ごと {rate} 回/分", f"enforce_rate_limit / {rate} per min per client"), "429", "dep"),
+        (t("1 応答ヘッダー付与", "1 Response headers"), t("SecurityHeadersMiddleware / 下の層が断った応答にも付く", "SecurityHeadersMiddleware / also on refusals below"), "", "mw"),
+        (t("2 Host 検証", "2 Host check"), "TrustedHostMiddleware / ALLOWED_HOSTS", "400", "mw"),
+        (t("3 CORS", "3 CORS"), t("CORSMiddleware / ALLOWED_ORIGINS(断るのはブラウザ)", "CORSMiddleware / ALLOWED_ORIGINS (browser enforces)"), "", "mw"),
+        (t("4 本文の大きさ", "4 Body size"), t("BodyLimitMiddleware / JSON 512KB・資料 5MB+64KB", "BodyLimitMiddleware / JSON 512KB, upload 5MB+64KB"), "413", "mw"),
+        (t("5 レート制限", "5 Rate limit"), t(f"RateLimitFirstRoute / 接続元ごと {rate} 回/分(本文を読む前)", f"RateLimitFirstRoute / {rate} per min per client, before body"), "429", "dep"),
+        (t("6 本文の読み取り", "6 Body parsing"), t("FastAPI(壊れた JSON はここで終わる)", "FastAPI (malformed JSON stops here)"), "400/422", "mw"),
         (t("7 アクセスコード", "7 Access code"), t(f"enforce_access_code / 間違い {wrong} 回/分で締め出し", f"enforce_access_code / lockout at {wrong} wrong per min"), "401/429", "dep"),
         (t("8 モードと入力の検証", "8 Mode and input checks"), t("get_services・pydantic の型・長さ", "get_services, pydantic types and lengths"), "400/422", "dep"),
     ]
@@ -84,7 +84,7 @@ def fig_layers(en: bool) -> None:
             ax.text(5.2, y + h / 2, code, color=CRITICAL, fontsize=9.5, va="center")
         if i:
             arrow(ax, 2.6, y + h + gap, y + h + 0.02)
-    ax.text(0.2, 0.05, t("白 = ミドルウェアと FastAPI / 水色 = ルートの Depends()", "White = middleware and FastAPI / blue = route Depends()"), fontsize=8.5, color=INK2)
+    ax.text(0.2, 0.05, t("白 = ミドルウェアと FastAPI / 水色 = ルートごとの守り(レート制限と Depends)", "White = middleware and FastAPI / blue = per-route guards (rate limit and Depends)"), fontsize=8.5, color=INK2)
 
     lessons = ENV["MAX_LESSONS_PER_DAY"]
     videos, chats, speech = ENV["MAX_VIDEOS_PER_DAY"], ENV["MAX_CHATS_PER_DAY"], ENV["MAX_SPEECH_PER_DAY"]
@@ -108,7 +108,7 @@ def fig_layers(en: bool) -> None:
             (t("台本: 単元ロック→保管庫", "Script: unit lock → library"), "", t("ロックは本物のモードのみ", "lock: real mode only")),
             (t("Gemini(調査→執筆)", "Gemini (research→write)"), "", t("保管済みなら予算は減らない", "no budget if stored")),
             (t("映像: 単元ロック→保管物", "Video: unit lock → stored"), "", t("あれば予算は減らない", "no budget if stored")),
-            (t(f"映像の予算 {videos} 本/日", f"Video budget {videos}/day"), t("映像なし", "no video"), t("モックでも数える", "counted in mock too")),
+            (t(f"映像の予算 {videos} 本/日", f"Video budget {videos}/day"), t("映像なし", "no video"), t("本物のモードのみ", "real mode only")),
             (t("同時 2 本 → Omni", "2 at once → Omni"), t("映像なし", "no video"), ""),
         ]),
     ]

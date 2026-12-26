@@ -1,10 +1,11 @@
 """docs/security-baseline.md の設計ルールを、テストで固定する。"""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app import security
 from app.config import Settings
-from app.main import create_app
+from app.main import MAX_JSON_BYTES, create_app
 from conftest import make_settings, wait_for_lesson
 
 
@@ -38,6 +39,43 @@ def test_security_headers_are_set(client):
     assert headers["cache-control"] == "no-store"
 
 
+def assert_security_headers(response):
+    for name, value in {"x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "cache-control": "no-store"}.items():
+        assert response.headers.get_list(name) == [value], (response.status_code, name)  # 二重にも付かない
+
+
+def test_security_headers_are_set_on_every_error(monkeypatch):
+    """ルートに届く前に断る応答（400・413）と、想定外の例外（500）にも付く。"""
+    settings = make_settings(demo_access_code="s3cret", rate_limit_per_minute=5)
+    as_json = {"Content-Type": "application/json"}
+    big = b"x" * (MAX_JSON_BYTES + 1)
+    preflight = {"Origin": "http://evil.example", "Access-Control-Request-Method": "POST"}
+    with TestClient(create_app(settings), raise_server_exceptions=False) as c:
+        responses = [
+            (400, c.get("/api/health", headers={"host": "evil.example"})),
+            (400, c.options("/api/lessons", headers=preflight)),
+            (413, c.post("/api/lessons", content=big, headers=as_json)),  # 宣言された大きさ
+            (413, c.post("/api/lessons", content=iter([big]), headers=as_json)),  # 受け取った大きさ
+            (404, c.get("/api/no-such-path")),
+            (405, c.delete("/api/health")),
+            (422, c.post("/api/lessons", content=b"{", headers=as_json)),
+            (401, c.post("/api/lessons", json={"unit_id": "sci-photosynthesis"})),
+        ]
+
+        def boom(*_):
+            raise RuntimeError("secret detail")
+
+        monkeypatch.setattr(c.app.state.services.curriculum, "units", boom)
+        responses.append((500, c.get("/api/curriculum")))
+        c.app.state.limiter = security.RateLimiter(0)
+        c.app.state.limiter.record("testclient")
+        responses.append((429, c.get("/api/curriculum")))
+    assert [r.status_code for _, r in responses] == [expected for expected, _ in responses]
+    for _, response in responses:
+        assert_security_headers(response)
+    assert "secret detail" not in responses[-2][1].text
+
+
 def test_api_docs_are_disabled_by_default(client):
     assert client.get("/docs").status_code == 404
     assert client.get("/openapi.json").status_code == 404
@@ -58,6 +96,42 @@ def test_rate_limit_returns_429():
     with TestClient(create_app(make_settings(rate_limit_per_minute=3))) as c:
         statuses = [c.post("/api/lessons", json={"unit_id": "sci-photosynthesis"}).status_code for _ in range(5)]
     assert statuses == [202, 202, 202, 429, 429]
+
+
+@pytest.mark.parametrize(
+    ("path", "content_type", "body", "expected"),
+    [
+        ("/api/lessons", "application/json", b"{", 422),
+        ("/api/lessons", "application/json", b'"\xff"', 400),  # UTF-8 として読めない
+        ("/api/saved-lessons", "application/json", b"{", 422),  # アクセスコードの無いルート
+        ("/api/original-lessons", "multipart/form-data", b"x", 400),  # 境界の指定が無い
+        ("/api/admin/units/sci-photosynthesis/generate", "application/json", b"{", 422),
+    ],
+)
+def test_unreadable_bodies_count_toward_the_rate_limit(path, content_type, body, expected):
+    """本文が壊れていて、ルートの Depends に届かずに終わるリクエストも、レート制限に数える。"""
+    with TestClient(create_app(make_settings(rate_limit_per_minute=2, admin_token="adm"))) as c:
+        statuses = [c.post(path, content=body, headers={"Content-Type": content_type}).status_code for _ in range(3)]
+        assert statuses == [expected, expected, 429]
+        assert c.get("/api/curriculum").status_code == 429  # 正しいリクエストと同じ枠
+
+
+def test_each_request_is_counted_once():
+    """本文を読む前と Depends の両方で呼ばれても、1 回だけ数える。"""
+    with TestClient(create_app(make_settings(rate_limit_per_minute=100, admin_token="adm"))) as c:
+        hits = c.app.state.limiter._hits
+        as_admin = {"Authorization": "Bearer adm"}
+        calls = [
+            lambda: c.get("/api/curriculum"),
+            lambda: c.post("/api/lessons", json={"unit_id": "sci-photosynthesis"}),
+            lambda: c.post("/api/lessons", json={"unit_id": "!!"}),
+            lambda: c.get("/api/admin/units", headers=as_admin),
+        ]
+        for count, call in enumerate(calls, start=1):
+            call()
+            assert len(hits["testclient"]) == count
+        c.get("/api/health")  # レート制限の無いルートは数えない
+        assert len(hits["testclient"]) == len(calls)
 
 
 DEFAULT_RATE_LIMIT = Settings.model_fields["rate_limit_per_minute"].default

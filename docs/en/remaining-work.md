@@ -94,4 +94,4 @@ What these settings alone do not prevent:
 - **Run the frontend tests from PowerShell.** When `npm test` was run from the Bash tool, the whole suite failed on some runs and passed on others (cause not identified; it passes consistently from PowerShell).
 - **Change the temporary directory for backend pytest with `--basetemp`.** If the default `%TEMP%\pytest-of-<user>` is not writable, tests that use `tmp_path` fail with PermissionError.
   `.venv\Scripts\python.exe -m pytest --basetemp=<writable location>`
-- Current results: 267 backend tests and 127 frontend tests (18 files) pass (type checking and the build also pass).
+- Current results: 276 backend tests and 127 frontend tests (18 files) pass (type checking and the build also pass).

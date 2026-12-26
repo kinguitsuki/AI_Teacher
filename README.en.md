@@ -291,7 +291,7 @@ Copy `backend/.env.example` to `backend/.env` and configure it.
 | `RATE_LIMIT_PER_MINUTE` | Requests per minute per client (default 90; 600 in `docker-compose.real.yml`) |
 | `MAX_LESSONS_PER_DAY` | Daily limit on lesson design (Gemini) (default 50). Once reached, creating a new lesson returns 429. Stored scripts are not counted |
 | `MAX_AVATAR_SESSIONS_PER_DAY` | Daily limit on HeyGen connections (default 20). Once reached, the API returns 429 and the teacher speaks with the browser voice |
-| `MAX_VIDEOS_PER_DAY` | Daily limit on video generation (Omni) (default 20) |
+| `MAX_VIDEOS_PER_DAY` | Daily limit on video generation (Omni) (default 20; real mode only) |
 | `MAX_CHATS_PER_DAY` | Daily limit on conversation (Gemini) (default 1000) |
 | `MAX_SPEECH_PER_DAY` | Daily limit on speech synthesis (default 2000; playing back stored audio is not counted) |
 | `MAX_CHAT_TURNS` | Number of exchanges per lesson conversation that are passed to the model and kept in memory (default 10; the oldest are dropped first) |
@@ -305,7 +305,7 @@ Every kind of billed call (lessons, conversation, speech, video, avatar) has a d
 ## Tests
 
 ```powershell
-cd backend;  .venv\Scripts\python.exe -m pytest      # 267 tests
+cd backend;  .venv\Scripts\python.exe -m pytest      # 276 tests
 cd frontend; npm test; npm run build                 # 127 tests + type check + build
 ```
 

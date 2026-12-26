@@ -12,7 +12,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .agents.mock import MockChatResponder, MockLessonPlanner
@@ -160,8 +160,8 @@ def build_services(
         video_generator=video_generator,
         cache=cache,
         max_stored=settings.max_stored_lessons,
-        max_videos_per_day=settings.max_videos_per_day,
         lesson_budget=None if settings.use_mock else DailyBudget(settings.max_lessons_per_day),
+        video_budget=None if settings.use_mock else DailyBudget(settings.max_videos_per_day),  # モックの映像は同梱のサンプル
         library=library,
         original_library=settings.original_lesson_library,
         mock=settings.use_mock,
@@ -202,8 +202,7 @@ def create_app(settings: Settings | None = None, **overrides) -> FastAPI:
     app.state.trusted_proxies = parse_proxies(settings.trusted_proxies)
     app.state.demo_lock = asyncio.Lock()
 
-    # 外側から順に: Host 検証 -> CORS -> セキュリティヘッダー
-    app.add_middleware(SecurityHeadersMiddleware)
+    # あとから足したものほど外側。外側から順に: セキュリティヘッダー -> Host 検証 -> CORS -> 本文の大きさ
     # multipart の枠（境界・項目名）の分を見込んで、ファイルの上限より少し大きく取る
     app.add_middleware(BodyLimitMiddleware, upload_bytes=MAX_UPLOAD_BYTES + 64 * 1024, json_bytes=MAX_JSON_BYTES)
     app.add_middleware(
@@ -214,11 +213,20 @@ def create_app(settings: Settings | None = None, **overrides) -> FastAPI:
         allow_credentials=False,
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.hosts)
+    app.add_middleware(SecurityHeadersMiddleware)  # いちばん外側。Host 検証（400）と本文の大きさ（413）が断った応答にも付ける
 
     app.include_router(router)
     app.include_router(admin_router)
     app.add_exception_handler(LessonLimitReached, _lesson_limit_response)  # 授業を作る API は 4 つあるので、ここでまとめて 429 にする
+    app.add_exception_handler(Exception, _server_error_response)
     return app
+
+
+async def _server_error_response(_: Request, exc: Exception) -> PlainTextResponse:
+    """想定外の例外の 500。Starlette は、すべてのミドルウェアの外側でこれを返すので、ヘッダーをここで付ける。
+    詳細は応答に書かない（例外はこのあと送出し直され、サーバーのログに残る）。"""
+    headers = {name.decode(): value.decode() for name, value in SecurityHeadersMiddleware.HEADERS.items()}
+    return PlainTextResponse("Internal Server Error", status_code=500, headers=headers)
 
 
 async def _lesson_limit_response(_: Request, exc: Exception) -> JSONResponse:

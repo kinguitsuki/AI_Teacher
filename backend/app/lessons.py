@@ -90,7 +90,6 @@ class LessonStore:
         video_generator: VideoGenerator | None,
         cache: VideoCache | None,
         max_stored: int,
-        max_videos_per_day: int,
         mock: bool,
         video_concurrency: int = 2,
         library: Library | None = None,
@@ -100,6 +99,7 @@ class LessonStore:
         demo_local_ai: bool = False,
         max_restored: int = 200,
         lesson_budget: DailyBudget | None = None,
+        video_budget: DailyBudget | None = None,
         on_discard: Callable[[LessonRecord], Awaitable[None]] | None = None,
     ) -> None:
         self._clips = clips
@@ -119,7 +119,7 @@ class LessonStore:
         self._restored: OrderedDict[str, LessonRecord] = OrderedDict()
         self._tasks: set[asyncio.Task] = set()  # タスクが GC されないよう参照を保持する
         self._video_slots = asyncio.Semaphore(video_concurrency)
-        self._video_budget = DailyBudget(max_videos_per_day)
+        self._video_budget = video_budget  # 映像の生成（課金される API）の 1 日の上限。None なら数えない（モック）
         self._lesson_budget = lesson_budget  # 授業の設計（課金される API）の 1 日の上限。None なら数えない（モック）
         self._unit_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()  # 使い終わったロックは自動で消える
 
@@ -430,7 +430,7 @@ class LessonStore:
         video = self._engines["demo"].video
         if video is None:
             return {p: VideoGenerationError("動画の生成は無効です。") for p in parts}
-        if not self._video_budget.take(len(parts)):
+        if not self._take_videos(len(parts)):
             return {p: VideoGenerationError("本日の動画生成の上限に達しました。") for p in parts}
 
         async def one(part: int) -> bytes | VideoGenerationError:
@@ -449,10 +449,14 @@ class LessonStore:
             raise VideoGenerationError("動画の生成は無効です。")
         if not getattr(video, "uses_teacher_reference", False):
             raise VideoGenerationError("先生の参照画像（VIDEO_REFERENCE_IMAGE_PATH）が設定されていません。")
-        if not self._video_budget.take():
+        if not self._take_videos(1):
             raise VideoGenerationError("本日の動画生成の上限に達しました。")
         async with self._video_slots:
             return await video.generate(build_teacher_prompt(), teacher=True)  # type: ignore[call-arg]
+
+    def _take_videos(self, count: int) -> bool:
+        """映像 count 本分の枠を使う。上限なら False。"""
+        return self._video_budget is None or self._video_budget.take(count)
 
     @staticmethod
     def _refuse(record: LessonRecord, message: str) -> None:
@@ -500,7 +504,7 @@ class LessonStore:
                 todo.append((part, prompt, key))
 
         if todo:
-            if not self._video_budget.take(len(todo)):
+            if not self._take_videos(len(todo)):
                 record.video_status, record.message = "skipped", "本日の動画生成の上限に達したため、映像なしで進めます。"
                 return
             record.video_status = "generating"

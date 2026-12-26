@@ -7,9 +7,12 @@
 import hmac
 import time
 from collections import deque
+from collections.abc import Callable, Coroutine
 from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
+from typing import Any
 
-from fastapi import HTTPException, Request, status
+from fastapi import HTTPException, Request, Response, status
+from fastapi.routing import APIRoute
 
 from .config import Settings
 
@@ -91,7 +94,14 @@ def client_key(request: Request) -> str:
     return host
 
 
+_COUNTED = "ai_teacher.rate_limit_counted"  # scope はリクエストごとに新しい
+
+
 def enforce_rate_limit(request: Request) -> None:
+    """接続元の回数を 1 つ増やし、上限なら 429。同じリクエストで 2 回呼ばれても（RateLimitFirstRoute と Depends）、1 回だけ数える。"""
+    if request.scope.get(_COUNTED):
+        return
+    request.scope[_COUNTED] = True
     request.app.state.limiter.check(client_key(request))
 
 
@@ -122,7 +132,26 @@ def require_admin(request: Request) -> None:
     settings: Settings = request.app.state.settings
     if settings.admin_token is None or not settings.admin_token.get_secret_value():  # 空文字も「未設定」
         raise HTTPException(status.HTTP_404_NOT_FOUND, "管理機能は無効です")
-    request.app.state.limiter.check(client_key(request))
+    enforce_rate_limit(request)
     header = request.headers.get("authorization", "")
     provided = header[7:] if header.lower().startswith("bearer ") else ""
     _verify_secret(request, provided, settings.admin_token.get_secret_value(), "トークンが正しくありません。")
+
+
+class RateLimitFirstRoute(APIRoute):
+    """レート制限を、本文を読む前に行うルート。
+
+    FastAPI は Depends より先に本文を読むので、壊れた JSON などは、Depends だけでは数えられずに終わる。
+    対象は、レート制限を Depends に載せたルートだけ（パスでは判定しない）。
+    """
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+        if not any(d.call in (enforce_rate_limit, require_admin) for d in self.dependant.dependencies):
+            return handler
+
+        async def limited(request: Request) -> Response:
+            enforce_rate_limit(request)
+            return await handler(request)
+
+        return limited

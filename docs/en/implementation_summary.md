@@ -162,7 +162,7 @@ The order was confirmed by breaking two rules at once and seeing which response 
 |---|---|---|
 | Fake Host + oversized body | 400 | Host check |
 | Oversized body + rate limit reached | 413 | Body size |
-| Malformed JSON + rate limit reached | 422 | Body parsing |
+| Malformed JSON + rate limit reached | 429 | Rate limit (refused before the body is read) |
 | Rate limit reached + wrong code | 429 | Rate limit (not counted as a wrong code) |
 | Wrong code + malformed field | 401 | Access code |
 | Correct code + malformed field | 422 | Input check |
@@ -171,6 +171,8 @@ The order was confirmed by breaking two rules at once and seeing which response 
 What this shows:
 
 - **The rate limit comes before the access code.** The other way round, brute-force attempts would not be counted.
+- **The rate limit comes before the body is read.** FastAPI reads the body before running `Depends()`, so `RateLimitFirstRoute` counts the request first. Malformed JSON counts as one request. A 413 for the declared size ends earlier still and is not counted.
+- **Every error the app returns carries the security response headers.** This includes the 500 for an unexpected exception. The 400 that uvicorn returns for a request it cannot read as HTTP never reaches the app, so it is not covered.
 - **The order of budget and lock depends on the route.** Questions go budget → lock. Videos go lock → stored copy → budget, so a video someone else just finished costs no budget.
 - **A question's budget is not returned when the answer fails.** With a limit of 1, the first request returned 502 and the second 429.
 
@@ -184,7 +186,7 @@ What this shows:
 |---|---|---|---|
 | `MAX_LESSONS_PER_DAY` | One newly designed lesson (research and writing together) | Real mode only (local is not counted) | 429. In the admin screen, it appears in that unit's message |
 | `MAX_AVATAR_SESSIONS_PER_DAY` | One HeyGen token issued (sandbox included) | When a HeyGen key is set (local and demo are not counted) | 429, and the browser voice takes over |
-| `MAX_VIDEOS_PER_DAY` | One video (2 for lessons with a second half) | Both real and mock | The lesson continues without video |
+| `MAX_VIDEOS_PER_DAY` | One video (2 for lessons with a second half) | Real mode only | The lesson continues without video |
 | `MAX_CHATS_PER_DAY` | One question | Real mode only (local is not counted) | 429 |
 | `MAX_SPEECH_PER_DAY` | One newly synthesized sentence | Real mode only | 429, and the browser voice takes over |
 
@@ -362,15 +364,15 @@ The main fields of `LessonView` are `status`, `video_status`, `lesson` (intro, e
 | The unsafe-phrase check only matches fixed phrases | Rewording gets through. The real judgment is the model's `allowed` flag |
 | There are no accounts | No per-school management, and no records across devices |
 
-### Problems found while writing this (B1, B2, B6 and B7 are fixed, B3 to B5 are not)
+### Problems found while writing this (B1 to B7 are all fixed)
 
-| ID | Problem | How it was confirmed | Fix, or possible fix |
+| ID | Problem | How it was confirmed | Fix |
 |---|---|---|---|
 | B1 | **Fixed.** If **saving** a video failed (a full disk, for example), the whole lesson failed even though the script was done | A test that raises `OSError` on save. Before: `status=failed`. After: `status=ready`, `video_status=failed` | `_build_video` now treats `OSError` as a video failure too and continues without video. Details go to the server log |
 | B2 | **Fixed.** The default rate limit of 30 was about the same as the polling rate. With two students on one client address, pages gave up when preparation was long | Simulation in section 4, and a test that polls for two students for 5 minutes | The default is now 90 (reasoning in section 4). Raise it further where three or more students look like one client |
-| B3 | Malformed JSON ends with 422 before the rate limit, so it is not counted | Table in section 3 | Low impact, since no model is called. Limit it in front of the app if needed |
-| B4 | Host refusals (400) and refusals by declared size (413) lack the security response headers | Checked the response headers | Put `SecurityHeadersMiddleware` outermost |
-| B5 | Mock mode also uses the video budget. After 20 videos in a day, even the demo stops showing video | With a limit of 2, making 4 lessons gave `skipped` from the third | Do not count in mock mode |
+| B3 | **Fixed.** Malformed JSON ended with 422 before the rate limit, so it was not counted | A test that sends 3 broken bodies with a limit of 2. Before: 422 all three times. After: the third is 429 | `RateLimitFirstRoute` counts before the body is read. Malformed multipart and the admin API are covered too. One request is counted only once |
+| B4 | **Fixed.** Host refusals (400), preflights from a disallowed Origin (400), refusals by declared size (413) and unexpected exceptions (500) lacked the security response headers | A test that checks the headers of 400, 401, 404, 405, 413, 422, 429 and 500 responses | `SecurityHeadersMiddleware` is now outermost. The 500 is created even further out, so a dedicated handler adds the headers |
+| B5 | **Fixed.** Mock mode also used the video budget, so after 20 videos in a day even the demo stopped showing video | Making 4 lessons with a limit of 2. Before: `skipped` from the third. After: all 4 are `ready` | Mock mode is not counted. The limit in real mode is unchanged |
 | B6 | **Fixed.** If **saving** a script failed, the whole lesson failed even though the script was done (the script version of B1) | A test that raises `OSError` on save. Before: `status=failed`. After: `status=ready` | `_plan` logs the `OSError` and continues with the finished script. Since nothing was stored, the next request designs it again |
 | B7 | **Fixed.** Lesson design (Gemini) and HeyGen sessions had no daily budget | Tests that set a small limit and get 429 (`test_cost_limits.py`) | Added two budgets (section 4) |
 
@@ -386,7 +388,7 @@ The main fields of `LessonView` are `status`, `video_status`, `lesson` (intro, e
 ![Tests by area](../img/impl_tests_en.png)
 
 ```powershell
-cd backend;  .venv\Scripts\python.exe -m pytest -q    # 267 tests
+cd backend;  .venv\Scripts\python.exe -m pytest -q    # 276 tests
 cd frontend; npm test                                 # 127 tests
 ```
 

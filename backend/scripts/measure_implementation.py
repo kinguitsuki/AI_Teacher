@@ -86,7 +86,7 @@ def order_probes(tmp: str) -> list[dict]:
         exhausted(c)
         assert c.get("/api/curriculum", headers=H).status_code == 429  # 前提の確認: ほんとうに上限に達している
         add("大きすぎる本文 + レート上限", "BodyLimit", c.post("/api/lessons", content=BIG, headers=H))
-        add("壊れた JSON + レート上限", "本文の解析", c.post("/api/lessons", content=b"{", headers={**H, "Content-Type": "application/json"}))
+        add("壊れた JSON + レート上限", "レート制限", c.post("/api/lessons", content=b"{", headers={**H, "Content-Type": "application/json"}))
         add("レート上限 + 間違ったコード", "レート制限", c.post("/api/lessons", json=UNIT, headers={**H, "X-Demo-Code": "wrong"}))
         assert not c.app.state.failure_limiter._hits  # レート制限で断られた分は、コードの間違いに数えない
         c.app.state.limiter = security.RateLimiter(1000)
