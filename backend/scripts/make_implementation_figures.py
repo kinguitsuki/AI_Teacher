@@ -86,6 +86,7 @@ def fig_layers(en: bool) -> None:
             arrow(ax, 2.6, y + h + gap, y + h + 0.02)
     ax.text(0.2, 0.05, t("白 = ミドルウェアと FastAPI / 水色 = ルートの Depends()", "White = middleware and FastAPI / blue = route Depends()"), fontsize=8.5, color=INK2)
 
+    lessons = ENV["MAX_LESSONS_PER_DAY"]
     videos, chats, speech = ENV["MAX_VIDEOS_PER_DAY"], ENV["MAX_CHATS_PER_DAY"], ENV["MAX_SPEECH_PER_DAY"]
     lanes = [
         (t("質問 POST …/chat", "Question POST …/chat"), [
@@ -102,10 +103,10 @@ def fig_layers(en: bool) -> None:
             (t("Gemini 音声合成", "Gemini TTS"), "502", ""),
         ]),
         (t("授業 POST /lessons", "Lesson POST /lessons"), [
-            (t("202 を返し、裏で続ける", "Return 202, continue behind"), "", ""),
+            (t(f"授業の予算 {lessons} 件/日", f"Lesson budget {lessons}/day"), "429", t("通れば 202 を返し裏で続ける", "else 202, continue behind")),
             (t("危険な語句の簡易検査", "Unsafe-phrase filter"), t("拒否", "refused"), ""),
             (t("台本: 単元ロック→保管庫", "Script: unit lock → library"), "", t("ロックは本物のモードのみ", "lock: real mode only")),
-            (t("Gemini(調査→執筆)", "Gemini (research→write)"), "", t("1 日の予算が無い", "has no daily budget")),
+            (t("Gemini(調査→執筆)", "Gemini (research→write)"), "", t("保管済みなら予算は減らない", "no budget if stored")),
             (t("映像: 単元ロック→保管物", "Video: unit lock → stored"), "", t("あれば予算は減らない", "no budget if stored")),
             (t(f"映像の予算 {videos} 本/日", f"Video budget {videos}/day"), t("映像なし", "no video"), t("モックでも数える", "counted in mock too")),
             (t("同時 2 本 → Omni", "2 at once → Omni"), t("映像なし", "no video"), ""),
@@ -137,7 +138,7 @@ def fig_layers(en: bool) -> None:
 def fig_limits(en: bool) -> None:
     t = (lambda ja, e: e) if en else (lambda ja, e: ja)
     panels = [
-        (t("1 日の予算(回/日)", "Daily budgets (per day)"), ["MAX_VIDEOS_PER_DAY", "MAX_CHATS_PER_DAY", "MAX_SPEECH_PER_DAY"], ORANGE),
+        (t("1 日の予算(回/日)", "Daily budgets (per day)"), ["MAX_LESSONS_PER_DAY", "MAX_AVATAR_SESSIONS_PER_DAY", "MAX_VIDEOS_PER_DAY", "MAX_CHATS_PER_DAY", "MAX_SPEECH_PER_DAY"], ORANGE),
         (t("1 分の上限(回/分・接続元ごと)", "Per-minute limits (per client)"), ["RATE_LIMIT_PER_MINUTE", "ACCESS_CODE_FAILURES_PER_MINUTE"], BLUE),
         (t("メモリに置く数(件・往復)", "Kept in memory (count)"), ["MAX_STORED_LESSONS", "MAX_RESTORED_LESSONS", "MAX_CHAT_TURNS", "RETRIEVAL_TOP_K"], BLUE),
         (t("時間の上限(秒)", "Time limits (seconds)"),
@@ -154,8 +155,8 @@ def fig_limits(en: bool) -> None:
         ax.grid(axis="x", color=GRID, lw=0.8); ax.set_axisbelow(True); ax.tick_params(length=0)
         ax.set_title(title, fontsize=11, loc="left", weight="bold")
     fig.suptitle(t("上限の既定値(環境変数で変えられる)", "Default limits (changeable by environment variable)"), x=0.01, y=1.0, ha="left", fontsize=14, weight="bold")
-    fig.text(0.01, 0.0, t("枠ごとに単位が違うので、長さは枠の中だけで比べる。授業の設計(Gemini)と HeyGen の接続には、1 日の予算が無い。",
-                          "Units differ per panel, so compare lengths only within a panel. Lesson design (Gemini) and HeyGen sessions have no daily budget."), fontsize=9, color=INK2)
+    fig.text(0.01, 0.0, t("枠ごとに単位が違うので、長さは枠の中だけで比べる。1 日の予算は回数だけを数え、金額は数えない。",
+                          "Units differ per panel, so compare lengths only within a panel. Daily budgets count calls, not money."), fontsize=9, color=INK2)
     save(fig, "impl_limits", en)
 
 
@@ -199,6 +200,7 @@ AREAS = {
     "backend": [
         ("授業の API と動作モード", "Lesson API and modes", ["test_api", "test_environments", "test_runtime_mode"]),
         ("資料・目的・間違いノート", "Uploads, purpose, notebook", ["test_scenario", "test_minutes", "test_purpose", "test_notebook"]),
+        ("費用の上限と保存の失敗", "Cost limits and save failures", ["test_cost_limits"]),
         ("レビュー指摘の回帰", "Review-finding regressions", ["test_hardening"]),
         ("映像・声・HeyGen・ADK の配線", "Video, voice, HeyGen, ADK wiring", ["test_services", "test_agents"]),
         ("MCP 連携", "MCP connectors", ["test_mcp"]),

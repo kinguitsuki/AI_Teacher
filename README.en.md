@@ -289,13 +289,15 @@ Copy `backend/.env.example` to `backend/.env` and configure it.
 | `ALLOW_OPEN_ACCESS=true` | The exception to the above: allows publishing without an access code (default `false`). Use it only when users are already restricted in front of the app, for example by authentication |
 | `TRUSTED_PROXIES` | IPs / CIDRs (comma-separated) of the proxies whose `X-Forwarded-For` is trusted. Empty by default, which ignores forwarded headers. If it is left empty behind nginx or similar, **everyone shares a single rate-limit allowance** ([how to set it](docs/en/production-preparation.md)) |
 | `RATE_LIMIT_PER_MINUTE` | Requests per minute per client (default 90; 600 in `docker-compose.real.yml`) |
+| `MAX_LESSONS_PER_DAY` | Daily limit on lesson design (Gemini) (default 50). Once reached, creating a new lesson returns 429. Stored scripts are not counted |
+| `MAX_AVATAR_SESSIONS_PER_DAY` | Daily limit on HeyGen connections (default 20). Once reached, the API returns 429 and the teacher speaks with the browser voice |
 | `MAX_VIDEOS_PER_DAY` | Daily limit on video generation (Omni) (default 20) |
 | `MAX_CHATS_PER_DAY` | Daily limit on conversation (Gemini) (default 1000) |
 | `MAX_SPEECH_PER_DAY` | Daily limit on speech synthesis (default 2000; playing back stored audio is not counted) |
 | `MAX_CHAT_TURNS` | Number of exchanges per lesson conversation that are passed to the model and kept in memory (default 10; the oldest are dropped first) |
 | `MAX_STORED_LESSONS` / `MAX_RESTORED_LESSONS` | Number of lessons held in memory (default 200 each). The latter is for lessons reopened from favorites and is counted separately |
 
-The daily limits are counted in-process, so **they return to 0 on restart**. Lesson design (Gemini) and HeyGen connections have no daily limit. Set limits on the billing side as well.
+Every kind of billed call (lessons, conversation, speech, video, avatar) has a daily limit. The limits are counted in-process, however, so **they return to 0 on restart**. Set limits on the billing side as well.
 
 > Veo 3.1 was shut down on 2026-10-22. Video generation uses its successor, `gemini-omni-1.2-flash`.
 > Omni fully supports English and other languages have not been evaluated, so the design always writes video prompts in English.
@@ -303,7 +305,7 @@ The daily limits are counted in-process, so **they return to 0 on restart**. Les
 ## Tests
 
 ```powershell
-cd backend;  .venv\Scripts\python.exe -m pytest      # 254 tests
+cd backend;  .venv\Scripts\python.exe -m pytest      # 267 tests
 cd frontend; npm test; npm run build                 # 127 tests + type check + build
 ```
 
@@ -311,9 +313,10 @@ cd frontend; npm test; npm run build                 # 127 tests + type check + 
 
 | Item | Status |
 |---|---|
-| The whole lesson flow (teacher → video → teacher → questions → quiz) in a real browser (Edge), both locally and in Docker, run repeatedly | Verified (mock mode) |
+| The whole lesson flow (teacher → video → teacher → questions → quiz) in a real browser (Edge), both locally and in Docker, run repeatedly | Verified on an earlier version (mock mode). **Not rechecked in a real browser since the changes of 2026-12-26** |
 | ADK wiring (Workflow, state, structured output) with a fake model | Verified |
 | Security design (Host spoofing, CORS, access code, rate limiting, input validation, error leakage) | Pinned down by tests |
+| Daily limits (lessons, conversation, speech, video, avatar), and continuing when a script or video cannot be saved | Pinned down by tests (external APIs are fakes) |
 | Dependency vulnerabilities (158 checked against OSV, `npm audit`) | Verified. The one remaining known issue is described in `docs/en/security-baseline.md` |
 | Docker image (non-root, no pytest, startup, Host rejection) | **Needs re-verification (not yet done)**. An earlier version was verified, but `backend/Dockerfile` has been changed since (as of 2026-12-25). Deployment to Cloud Run has not been done either |
 | **Search grounding and output quality with the real Gemini / ADK** | **Unverified** (requires an API key) |
@@ -322,6 +325,13 @@ cd frontend; npm test; npm run build                 # 127 tests + type check + 
 | **Asking questions by voice (real microphone and speech recognition)** | **Unverified** (checked only with fake speech recognition, covering flow, display, and error handling. Recognition accuracy with a real microphone and the permission dialog have not been checked) |
 | **The Omni video generation call** | **Unverified** (implemented according to the documented specification. Needs checking on a real run) |
 | **A real HeyGen session** | **Unverified**. Needs checking on a real run: whether restricted mode truly does not respond automatically, whether `user.transcription` arrives, and the timing of `attach` |
+
+### Limitations
+
+- **The app has never been run against the real LLM, video generation, or HeyGen.** Tests use only fakes and mocks, so lesson quality, generation time, and cost are unknown. Learning outcomes have not been evaluated with students either.
+- **The daily limits are a simple brake.** They count calls, not money or tokens. They return to 0 on restart and multiply with the number of server instances.
+- **It is designed to run on a single server instance.** Lesson state lives in process memory and is lost on restart.
+- **There are no accounts.** Everyone shares one access code, so a single user can use up a daily limit.
 
 For the list of unimplemented, unverified, and proposed items, see [docs/en/remaining-work.md](docs/en/remaining-work.md). For the presentation outline and demo steps, see [docs/en/pitch.md](docs/en/pitch.md).
 

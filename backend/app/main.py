@@ -21,7 +21,7 @@ from .agents.teacher import AdkChatResponder, AdkLessonPlanner, ChatResponder, L
 from .budget import DailyBudget
 from .config import Settings, export_google_credentials, get_settings
 from .curriculum import CurriculumStore, Embedder, GeminiEmbedder, Retriever
-from .lessons import Engine, LessonRecord, LessonStore
+from .lessons import Engine, LessonLimitReached, LessonRecord, LessonStore
 from .mcp_demo import build_demo_hub
 from .mcp_sources import McpHub, build_hub, load_connectors
 from .routes import Services, admin_router, router
@@ -161,6 +161,7 @@ def build_services(
         cache=cache,
         max_stored=settings.max_stored_lessons,
         max_videos_per_day=settings.max_videos_per_day,
+        lesson_budget=None if settings.use_mock else DailyBudget(settings.max_lessons_per_day),
         library=library,
         original_library=settings.original_lesson_library,
         mock=settings.use_mock,
@@ -174,6 +175,7 @@ def build_services(
     admin = UnitAdmin(store, library, curriculum, speech) if library is not None else None
     return Services(
         chat_budget=None if settings.use_mock else DailyBudget(settings.max_chats_per_day),
+        avatar_budget=DailyBudget(settings.max_avatar_sessions_per_day),
         settings=settings, store=store, responder=responder, curriculum=curriculum, mcp=mcp, local_responder=local_responder if local_engine else None, clips=clip_store, speech=speech, admin=admin
     )
 
@@ -215,7 +217,12 @@ def create_app(settings: Settings | None = None, **overrides) -> FastAPI:
 
     app.include_router(router)
     app.include_router(admin_router)
+    app.add_exception_handler(LessonLimitReached, _lesson_limit_response)  # 授業を作る API は 4 つあるので、ここでまとめて 429 にする
     return app
+
+
+async def _lesson_limit_response(_: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, status_code=429)
 
 
 class BodyLimitMiddleware:

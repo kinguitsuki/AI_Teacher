@@ -89,7 +89,11 @@ class Settings(BaseSettings):
     # 前段のプロキシ（nginx・ロードバランサー）の IP か CIDR をカンマ区切りで。ここに書いた相手から来たときだけ、X-Forwarded-For を信じる。
     # 空（既定）なら転送ヘッダーは無視する（誰でも偽れるため）。プロキシの背後で空のままだと、全員が同じ接続元として数えられる
     trusted_proxies: str = ""
-    max_videos_per_day: int = 20  # Omni / HeyGen は従量課金。DoS が金銭被害に直結するため上限を設ける
+    # 授業の設計（Gemini。1 件で調査・執筆の複数回の呼び出しと検索）の 1 日の上限。本物のモードだけ。保管済みの台本は数えない。0 なら新しく作らない
+    max_lessons_per_day: int = Field(default=50, ge=0)
+    # HeyGen への接続の 1 日の上限。最長の時間は、この回数 × heygen_max_session_seconds（既定で 20 × 5 分 = 100 分）。0 なら接続しない
+    max_avatar_sessions_per_day: int = Field(default=20, ge=0)
+    max_videos_per_day: int = 20  # Omni は従量課金。DoS が金銭被害に直結するため上限を設ける
     max_chats_per_day: int = 1000  # 会話（Gemini）の 1 日の上限。本物のモードだけ
     max_speech_per_day: int = 2000  # 音声合成の 1 日の上限。保管済みの音声の再生は数えない
     max_chat_turns: int = 10  # 1 つの授業の会話で、モデルに渡す・メモリに残す往復数。古いものから捨てる

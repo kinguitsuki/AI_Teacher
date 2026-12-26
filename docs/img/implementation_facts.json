@@ -226,6 +226,16 @@
    "secret": false
   },
   {
+   "env": "MAX_LESSONS_PER_DAY",
+   "default": 50,
+   "secret": false
+  },
+  {
+   "env": "MAX_AVATAR_SESSIONS_PER_DAY",
+   "default": 20,
+   "secret": false
+  },
+  {
    "env": "MAX_VIDEOS_PER_DAY",
    "default": 20,
    "secret": false
@@ -1131,13 +1141,14 @@
  },
  "tests": {
   "backend": {
-   "total": 254,
-   "passed": 254,
+   "total": 267,
+   "passed": 267,
    "failed": 0,
    "skipped": 0,
    "files": {
     "test_agents": 6,
     "test_api": 18,
+    "test_cost_limits": 13,
     "test_curriculum": 15,
     "test_environments": 22,
     "test_hardening": 46,

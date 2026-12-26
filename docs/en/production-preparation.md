@@ -32,6 +32,8 @@ ALLOWED_HOSTS=<public host name>
 ALLOWED_ORIGINS=https://<public host name>
 LOCAL_ENABLED=false
 VIDEO_ENABLED=false
+MAX_LESSONS_PER_DAY=50
+MAX_AVATAR_SESSIONS_PER_DAY=20
 MAX_VIDEOS_PER_DAY=3
 MAX_CHATS_PER_DAY=1000
 MAX_SPEECH_PER_DAY=2000
@@ -42,7 +44,7 @@ ENABLE_DOCS=false
 
 For `ALLOWED_HOSTS`, specify only the host name, without scheme or port. Even in a same-origin setup, put the exact HTTPS origin in use into `ALLOWED_ORIGINS`. Decide the values to suit your environment. `DEMO_ACCESS_CODE` is a shared access code, not per-user authentication. If the intended audience is the general public, provide authentication and usage limits in front of the app separately.
 
-In real mode, if `ALLOWED_HOSTS` contains anything other than localhost, the app does not start without `DEMO_ACCESS_CODE`. Only when users are already restricted in front of the app, for example by authentication, can you lift this with `ALLOW_OPEN_ACCESS=true`. The daily limits (`MAX_*_PER_DAY`) return to 0 on restart, and lesson design (Gemini) and HeyGen connections have no daily limit. Set limits on the billing side as well.
+In real mode, if `ALLOWED_HOSTS` contains anything other than localhost, the app does not start without `DEMO_ACCESS_CODE`. Only when users are already restricted in front of the app, for example by authentication, can you lift this with `ALLOW_OPEN_ACCESS=true`. The daily limits (`MAX_*_PER_DAY`) return to 0 on restart and count calls, not money. The avatar can be used for up to `MAX_AVATAR_SESSIONS_PER_DAY` × `HEYGEN_MAX_SESSION_SECONDS`, so choose the value to fit your credits. Set limits on the billing side as well.
 
 ### Identifying clients (`TRUSTED_PROXIES`)
 

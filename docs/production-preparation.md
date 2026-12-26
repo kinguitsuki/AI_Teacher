@@ -32,6 +32,8 @@ ALLOWED_HOSTS=<公開するホスト名>
 ALLOWED_ORIGINS=https://<公開するホスト名>
 LOCAL_ENABLED=false
 VIDEO_ENABLED=false
+MAX_LESSONS_PER_DAY=50
+MAX_AVATAR_SESSIONS_PER_DAY=20
 MAX_VIDEOS_PER_DAY=3
 MAX_CHATS_PER_DAY=1000
 MAX_SPEECH_PER_DAY=2000
@@ -42,7 +44,7 @@ ENABLE_DOCS=false
 
 `ALLOWED_HOSTS` はホスト名だけを指定し、スキームやポートを含めない。同一オリジン構成でも、利用する正確な HTTPS オリジンを `ALLOWED_ORIGINS` に入れる。値は利用環境に合わせて決める。`DEMO_ACCESS_CODE` は共有アクセスコードであり、個別ユーザー認証ではない。公開対象が不特定多数なら、前段の認証・利用制限を別途用意する。
 
-本物のモードで `ALLOWED_HOSTS` に localhost 以外があるときは、`DEMO_ACCESS_CODE` が無いと起動しない。前段の認証などで利用者を絞っている場合だけ、`ALLOW_OPEN_ACCESS=true` で外せる。1 日の上限（`MAX_*_PER_DAY`）は再起動で 0 に戻り、授業の設計（Gemini）と HeyGen の接続には 1 日の上限が無い。請求側の上限も設定する。
+本物のモードで `ALLOWED_HOSTS` に localhost 以外があるときは、`DEMO_ACCESS_CODE` が無いと起動しない。前段の認証などで利用者を絞っている場合だけ、`ALLOW_OPEN_ACCESS=true` で外せる。1 日の上限（`MAX_*_PER_DAY`）は再起動で 0 に戻り、金額ではなく回数だけを数える。アバターは最長で `MAX_AVATAR_SESSIONS_PER_DAY` × `HEYGEN_MAX_SESSION_SECONDS` 使われるので、契約のクレジットに合わせて決める。請求側の上限も設定する。
 
 ### 接続元の見分け方（`TRUSTED_PROXIES`）
 

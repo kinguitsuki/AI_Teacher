@@ -12,6 +12,7 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 from weakref import WeakValueDictionary
@@ -35,6 +36,14 @@ ORIGINAL_SUBJECT = "オリジナル"  # 教材 DB の教科ではなく、授業
 
 REFUSAL_MESSAGE = "ごめんなさい、そのテーマは授業として扱えません。別のテーマを試してみてください。"
 FAILURE_MESSAGE = "授業の準備中に問題が起きました。もう一度お試しください。"
+LESSON_LIMIT_MESSAGE = "本日の授業の作成の上限に達しました。明日、もう一度お試しください。"
+
+
+class LessonLimitReached(LessonRejected):
+    """授業の設計が 1 日の上限に達した。授業を作る API では 429 になる（main.py）。"""
+
+    def __init__(self) -> None:
+        super().__init__(LESSON_LIMIT_MESSAGE)
 
 
 @dataclass
@@ -68,6 +77,7 @@ class LessonRecord:
     video_path: Path | None = None
     video_path2: Path | None = None  # 映像の後半
     message: str | None = None
+    design_reserved: date | None = None  # 授業の設計の枠を押さえた日。設計を始めるか、枠を戻したら None
     created_at: float = field(default_factory=time.time)
 
 
@@ -89,6 +99,7 @@ class LessonStore:
         clips: ClipStore | None = None,
         demo_local_ai: bool = False,
         max_restored: int = 200,
+        lesson_budget: DailyBudget | None = None,
         on_discard: Callable[[LessonRecord], Awaitable[None]] | None = None,
     ) -> None:
         self._clips = clips
@@ -109,6 +120,7 @@ class LessonStore:
         self._tasks: set[asyncio.Task] = set()  # タスクが GC されないよう参照を保持する
         self._video_slots = asyncio.Semaphore(video_concurrency)
         self._video_budget = DailyBudget(max_videos_per_day)
+        self._lesson_budget = lesson_budget  # 授業の設計（課金される API）の 1 日の上限。None なら数えない（モック）
         self._unit_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()  # 使い終わったロックは自動で消える
 
     # ---- 公開 API ----
@@ -155,10 +167,37 @@ class LessonStore:
         return True
 
     def _start(self, record: LessonRecord) -> LessonRecord:
+        ready = self._ready_from_library(record)
+        if not ready:
+            self._reserve_design(record)  # 上限なら、ここで断る（ほかの授業を追い出す前に）
         self._keep(self._records, record, self._max_stored)
-        if not self._ready_from_library(record):
+        if not ready:
             self._spawn(self._run(record))
         return record
+
+    def _reserve_design(self, record: LessonRecord) -> None:
+        """授業の設計の枠を 1 つ押さえる。上限なら LessonLimitReached。課金されない設計と、保管済みの台本は数えない。"""
+        if self._lesson_budget is None or record.env == "local":
+            return
+        lib_id = self._lib_id(record)
+        if lib_id is not None and self._library is not None and self._library.load_lesson(lib_id) is not None:
+            return
+        record.design_reserved = self._lesson_budget.reserve()
+        if record.design_reserved is None:
+            raise LessonLimitReached()
+
+    def _release_design(self, record: LessonRecord) -> None:
+        """設計を始めずに済んだ（ほかの人の台本に相乗りした・題材を断った）なら、押さえた枠を戻す。"""
+        if self._lesson_budget is not None and record.design_reserved is not None:
+            self._lesson_budget.refund(record.design_reserved)
+        record.design_reserved = None
+
+    def _use_design(self, record: LessonRecord) -> None:
+        """設計を始める直前に呼ぶ。押さえた枠を使う。まだ押さえていなければ、ここで押さえる（管理画面・台本が途中で消えたとき）。"""
+        if self._lesson_budget is not None and record.env != "local" and record.design_reserved is None:
+            if not self._lesson_budget.take():
+                raise LessonLimitReached()
+        record.design_reserved = None  # 失敗しても API は呼んでいるので、戻さない
 
     def _keep(self, shelf: OrderedDict[str, LessonRecord], record: LessonRecord, limit: int) -> None:
         shelf[record.id] = record
@@ -299,6 +338,7 @@ class LessonStore:
             engine = self._engines[record.env]
             # 単元の授業（台本）は、一度作ったら使いまわす。作り直すのは、管理画面で消したときだけ
             lesson, sources = await self._plan(record, engine)
+            self._release_design(record)
             if not lesson.allowed:
                 return self._refuse(record, lesson.refusal_reason or REFUSAL_MESSAGE)
 
@@ -308,6 +348,8 @@ class LessonStore:
             else:
                 await self._make_video(record, lesson, engine)
             record.status = "ready"
+        except LessonLimitReached as exc:
+            record.status, record.message = "failed", str(exc)
         except LessonRejected as exc:
             log.warning("lesson rejected: %s", exc)
             record.status, record.message = "failed", FAILURE_MESSAGE
@@ -315,6 +357,7 @@ class LessonStore:
             log.exception("lesson pipeline failed")  # 詳細はサーバーログだけに残す
             record.status, record.message = "failed", FAILURE_MESSAGE
         finally:
+            self._release_design(record)
             record.scenario = None  # 教員の資料（PDF・テキスト）は、授業を作り終えたら、メモリから捨てる
 
     def _lib_id(self, record: LessonRecord) -> str | None:
@@ -340,13 +383,18 @@ class LessonStore:
                 if saved is None:
                     lesson, sources = await self._design(record, engine)
                     if lesson.allowed:
-                        self._library.save_lesson(lib_id, SavedLesson(lesson, sources, record.references))
+                        try:
+                            self._library.save_lesson(lib_id, SavedLesson(lesson, sources, record.references))
+                        except OSError:
+                            # 保管は使いまわしのため。できた台本は手元にあるので、授業は続ける（次の人の分は作り直しになる）
+                            log.exception("lesson could not be saved")
                     return lesson, sources
         record.references = saved.references
         return saved.lesson, saved.sources
 
     async def _design(self, record: LessonRecord, engine: Engine) -> tuple[Lesson, list[Source]]:
         """授業（台本）を新しく作り、検証して返す。保管はしない。"""
+        self._use_design(record)
         # RAG: 選んだ単元に関係する教材を検索し、授業づくりの入力に添える（オリジナルの授業は、シナリオが設計図）
         chunks = await self._retriever.retrieve(record.unit) if record.unit else []
         if record.unit:
@@ -370,7 +418,7 @@ class LessonStore:
     # ---- 管理画面から（単元ごとの事前生成） ----
     # 保管はしない。いつ置き換えるかは、呼び出す側（UnitAdmin）が unit_lock を取って決める
     async def design_unit_lesson(self, unit: Unit, minutes: int | None = None) -> SavedLesson:
-        """単元の台本を新しく作る。拒否されたら LessonRejected。"""
+        """単元の台本を新しく作る。拒否されたら LessonRejected、1 日の上限なら LessonLimitReached。"""
         record = LessonRecord(id=uuid.uuid4().hex, topic=unit.title, grade=unit.grade, subject=unit.subject, media=unit.media, unit=unit, minutes=minutes)
         lesson, sources = await self._design(record, self._engines["demo"])
         if not lesson.allowed:

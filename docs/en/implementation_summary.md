@@ -72,7 +72,7 @@ If you choose Production without `GOOGLE_API_KEY`, the mock answers.
 | Server | Role |
 |---|---|
 | `main.py` | Assembles the parts. Only `build_services` decides between mock and real |
-| `config.py` | Defines 61 environment variables and their defaults |
+| `config.py` | Defines 63 environment variables and their defaults |
 | `security.py` / `budget.py` / `guard.py` | Rate limit and access code / daily budgets / input cleanup and a simple unsafe-phrase check |
 | `routes.py` / `schemas.py` | API entry points / input and output shapes |
 | `lessons.py` | Progress of one lesson (script → video), including locks, budgets and the library |
@@ -182,9 +182,13 @@ What this shows:
 
 | Budget | Unit | Applies to | When used up |
 |---|---|---|---|
+| `MAX_LESSONS_PER_DAY` | One newly designed lesson (research and writing together) | Real mode only (local is not counted) | 429. In the admin screen, it appears in that unit's message |
+| `MAX_AVATAR_SESSIONS_PER_DAY` | One HeyGen token issued (sandbox included) | When a HeyGen key is set (local and demo are not counted) | 429, and the browser voice takes over |
 | `MAX_VIDEOS_PER_DAY` | One video (2 for lessons with a second half) | Both real and mock | The lesson continues without video |
 | `MAX_CHATS_PER_DAY` | One question | Real mode only (local is not counted) | 429 |
 | `MAX_SPEECH_PER_DAY` | One newly synthesized sentence | Real mode only | 429, and the browser voice takes over |
+
+A lesson slot is reserved when the request is accepted. Lessons that use a stored script are not counted, and a slot is returned when a simultaneous request for the same unit could share one script. A failed design is not returned, because the API was already called.
 
 The day changes in the server's own time zone (`date.today()`). On a UTC server, budgets reset at 9:00 a.m. Japan time.
 
@@ -201,7 +205,7 @@ The headroom of 30 is for requests other than polling, such as page loads, quest
 - At the earlier default of 30, if two students who looked like one client waited at the same time, a page gave up after about 39 seconds. At 90, both keep going.
 - Even at 90, two students give up after about a minute if 40 or more other requests were already counted when waiting began. With five students waiting at once, a page gives up after about 45 seconds.
 - Wrong access codes are counted separately (`ACCESS_CODE_FAILURES_PER_MINUTE`, 10 per minute), so the brute-force protection is unchanged.
-- On the other hand, the number of lessons one client can create per minute also rose from 30 to 90. Lesson design has no daily budget, so lower this value if cost is a concern.
+- On the other hand, the number of lessons one client can create per minute also rose from 30 to 90. The brake on cost is the daily budget (`MAX_LESSONS_PER_DAY`, default 50).
 - Behind nginx with `TRUSTED_PROXIES` empty, everyone looks like one client. This is the default in `docker-compose.yml`.
 - As a guide, use **30 × students waiting at once + 30 headroom**. `docker-compose.real.yml` uses 600.
 
@@ -226,6 +230,8 @@ This is a simulation. It does not happen if the lesson is ready sooner. How long
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Against forged Host headers | Adding a non-localhost name makes the code mandatory in real mode |
 | `ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | — | Add to it when the page and API are on different domains |
 | `ENABLE_DOCS` | `false` | — | `true` exposes `/docs` and `/openapi.json` |
+| `MAX_LESSONS_PER_DAY` | 50 | Brake on usage billing | Raising it raises the maximum cost. 0 creates no new lessons |
+| `MAX_AVATAR_SESSIONS_PER_DAY` | 20 | At most 20 × 5 minutes = 100 minutes | Same. 0 never connects to HeyGen |
 | `MAX_VIDEOS_PER_DAY` | 20 | Brake on usage billing | Raising it raises the maximum cost |
 | `MAX_CHATS_PER_DAY` | 1000 | Same | Same |
 | `MAX_SPEECH_PER_DAY` | 2000 | Same | Same |
@@ -352,11 +358,11 @@ The main fields of `LessonView` are `status`, `video_status`, `lesson` (intro, e
 |---|---|
 | Lesson state, chat, rate limits, budgets and locks exist only in process memory | A restart loses lessons and resets budgets to 0 |
 | **It cannot run on two or more server instances** | If creation and polling reach different instances, the result is 404. Budgets also multiply. Shared storage would be needed |
-| Lesson design (Gemini) and HeyGen sessions have no daily budget | Only the rate limit and access code hold them back. Set a limit on the billing side too |
+| Daily budgets count calls only | They do not cap money or tokens, and one user can use up everyone's share. Set a limit on the billing side too |
 | The unsafe-phrase check only matches fixed phrases | Rewording gets through. The real judgment is the model's `allowed` flag |
 | There are no accounts | No per-school management, and no records across devices |
 
-### Problems found while writing this (B1 and B2 are fixed, B3 to B5 are not)
+### Problems found while writing this (B1, B2, B6 and B7 are fixed, B3 to B5 are not)
 
 | ID | Problem | How it was confirmed | Fix, or possible fix |
 |---|---|---|---|
@@ -365,6 +371,8 @@ The main fields of `LessonView` are `status`, `video_status`, `lesson` (intro, e
 | B3 | Malformed JSON ends with 422 before the rate limit, so it is not counted | Table in section 3 | Low impact, since no model is called. Limit it in front of the app if needed |
 | B4 | Host refusals (400) and refusals by declared size (413) lack the security response headers | Checked the response headers | Put `SecurityHeadersMiddleware` outermost |
 | B5 | Mock mode also uses the video budget. After 20 videos in a day, even the demo stops showing video | With a limit of 2, making 4 lessons gave `skipped` from the third | Do not count in mock mode |
+| B6 | **Fixed.** If **saving** a script failed, the whole lesson failed even though the script was done (the script version of B1) | A test that raises `OSError` on save. Before: `status=failed`. After: `status=ready` | `_plan` logs the `OSError` and continues with the finished script. Since nothing was stored, the next request designs it again |
+| B7 | **Fixed.** Lesson design (Gemini) and HeyGen sessions had no daily budget | Tests that set a small limit and get 429 (`test_cost_limits.py`) | Added two budgets (section 4) |
 
 ### Not verified
 
@@ -378,7 +386,7 @@ The main fields of `LessonView` are `status`, `video_status`, `lesson` (intro, e
 ![Tests by area](../img/impl_tests_en.png)
 
 ```powershell
-cd backend;  .venv\Scripts\python.exe -m pytest -q    # 254 tests
+cd backend;  .venv\Scripts\python.exe -m pytest -q    # 267 tests
 cd frontend; npm test                                 # 127 tests
 ```
 

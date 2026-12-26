@@ -82,16 +82,16 @@
 | HeyGen LiveAvatar | 調整はサンドボックス（無料）で足りる。実機確認は Starter（$19、150 クレジット ≈ 75 分） | Full モードは 1 分 2 クレジット |
 | 動画（Omni） | 調整中は使わない（`VIDEO_ENABLED=false`） | 使うなら `MAX_VIDEOS_PER_DAY` を小さく |
 
-暴走を防ぐ設定: `DEMO_ACCESS_CODE`、`RATE_LIMIT_PER_MINUTE`、`MAX_VIDEOS_PER_DAY`、`MAX_CHATS_PER_DAY`（既定 1000）、`MAX_SPEECH_PER_DAY`（既定 2000）、`HEYGEN_MAX_SESSION_SECONDS`。請求のアラートは通知で、自動停止とは限らない。
+暴走を防ぐ設定: `DEMO_ACCESS_CODE`、`RATE_LIMIT_PER_MINUTE`、`MAX_LESSONS_PER_DAY`（既定 50）、`MAX_AVATAR_SESSIONS_PER_DAY`（既定 20）、`MAX_VIDEOS_PER_DAY`、`MAX_CHATS_PER_DAY`（既定 1000）、`MAX_SPEECH_PER_DAY`（既定 2000）、`HEYGEN_MAX_SESSION_SECONDS`。請求のアラートは通知で、自動停止とは限らない。
 
 この設定だけでは防げないこと:
 
 - **1 日の上限は、再起動すると 0 に戻る**（プロセス内で数えているため）。インスタンスを増やすと、その数だけ上限も増える。
-- **授業の設計（Gemini）と HeyGen の接続には、1 日の上限が無い。** 歯止めは、アクセスコードとレート制限だけ。確実な上限は、課金元の側で設定する。
+- **1 日の上限が数えるのは回数だけ。** 金額やトークン数は数えない。確実な上限は、課金元の側で設定する。
 
 ## F. テストの実行に関する注意（この PC）
 
 - **フロントのテストは PowerShell から実行する。** Bash ツールから `npm test` を実行すると、実行ごとに全滅したり通ったりした（原因は未特定。PowerShell では安定して通る）。
 - **バックエンドの pytest は `--basetemp` で一時領域を変える。** 既定の `%TEMP%\pytest-of-<ユーザー>` に書けないと、`tmp_path` を使うテストが PermissionError になる。
   `.venv\Scripts\python.exe -m pytest --basetemp=<書き込める場所>`
-- 現時点の結果: バックエンド 254 件、フロント 127 件（18 ファイル）が通る（型チェック・ビルドも通る）。
+- 現時点の結果: バックエンド 267 件、フロント 127 件（18 ファイル）が通る（型チェック・ビルドも通る）。

@@ -22,3 +22,12 @@ class DailyBudget:
             return False
         self._used += count
         return True
+
+    def reserve(self) -> date | None:
+        """1 回分を先に押さえ、押さえた日付を返す。上限なら None。使わずに済んだら refund で戻す。"""
+        return self._day if self.take() else None
+
+    def refund(self, day: date) -> None:
+        """reserve した 1 回分を戻す。日付が変わったあとなら、きょうの分には影響させない。"""
+        if day == self._day and self._used > 0:
+            self._used -= 1

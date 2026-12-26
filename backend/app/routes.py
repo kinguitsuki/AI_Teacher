@@ -76,6 +76,7 @@ class Services:
     admin: UnitAdmin | None = None  # 管理画面（本物のモードで、保管庫があるときだけ）
     speech: SpeechSynthesizer | None = None  # 先生の声（本物のモードだけ。None なら画面がブラウザの読み上げに戻る）
     chat_budget: DailyBudget | None = None  # 会話の 1 日の上限（本物のモードだけ）
+    avatar_budget: DailyBudget | None = None  # HeyGen への接続の 1 日の上限（キーがあるときだけ数える）
     demo_runtime: bool = False
     demo_local_ai: bool = False
     demo_model: str | None = None
@@ -452,6 +453,9 @@ async def get_clip(key: Annotated[str, Path(pattern=CLIP_KEY_PATTERN)], services
 async def avatar_session(services: Deps, env: Env = "demo") -> AvatarSession:
     if env == "local" or services.demo_runtime:
         return AvatarSession(mock=True)  # ローカル環境は、外部サービスへ接続しない。先生はブラウザの音声で話す
+    # モックでも、HeyGen のキーがあれば本当に接続する。だから、モックかどうかではなく、キーの有無で数える
+    if services.settings.heygen_api_key is not None and services.avatar_budget is not None and not services.avatar_budget.take():
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "本日のアバターの接続の上限に達しました。先生はブラウザの音声で話します。")
     try:
         return await heygen.create_session(services.settings)
     except heygen.HeyGenError as exc:

@@ -82,16 +82,16 @@ These figures come from third-party summary articles and are **not confirmed on 
 | HeyGen LiveAvatar | The sandbox (free) is enough for tuning. For checks on real services, Starter ($19, 150 credits ≈ 75 minutes) | Full mode costs 2 credits per minute |
 | Video (Omni) | Not used during tuning (`VIDEO_ENABLED=false`) | If used, set `MAX_VIDEOS_PER_DAY` low |
 
-Settings that guard against runaway usage: `DEMO_ACCESS_CODE`, `RATE_LIMIT_PER_MINUTE`, `MAX_VIDEOS_PER_DAY`, `MAX_CHATS_PER_DAY` (default 1000), `MAX_SPEECH_PER_DAY` (default 2000), `HEYGEN_MAX_SESSION_SECONDS`. Billing alerts are notifications and do not necessarily stop usage automatically.
+Settings that guard against runaway usage: `DEMO_ACCESS_CODE`, `RATE_LIMIT_PER_MINUTE`, `MAX_LESSONS_PER_DAY` (default 50), `MAX_AVATAR_SESSIONS_PER_DAY` (default 20), `MAX_VIDEOS_PER_DAY`, `MAX_CHATS_PER_DAY` (default 1000), `MAX_SPEECH_PER_DAY` (default 2000), `HEYGEN_MAX_SESSION_SECONDS`. Billing alerts are notifications and do not necessarily stop usage automatically.
 
 What these settings alone do not prevent:
 
 - **The daily limits return to 0 on restart** (they are counted in-process). Adding instances multiplies the limits by the number of instances.
-- **Lesson design (Gemini) and HeyGen connections have no daily limit.** The only brakes are the access code and rate limiting. Set a firm limit on the billing side.
+- **The daily limits count calls only.** They do not count money or tokens. Set a firm limit on the billing side.
 
 ## F. Notes on running the tests (on this PC)
 
 - **Run the frontend tests from PowerShell.** When `npm test` was run from the Bash tool, the whole suite failed on some runs and passed on others (cause not identified; it passes consistently from PowerShell).
 - **Change the temporary directory for backend pytest with `--basetemp`.** If the default `%TEMP%\pytest-of-<user>` is not writable, tests that use `tmp_path` fail with PermissionError.
   `.venv\Scripts\python.exe -m pytest --basetemp=<writable location>`
-- Current results: 254 backend tests and 127 frontend tests (18 files) pass (type checking and the build also pass).
+- Current results: 267 backend tests and 127 frontend tests (18 files) pass (type checking and the build also pass).
